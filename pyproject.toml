@@ -1,0 +1,79 @@
+[build-system]
+requires = ["setuptools>=77", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nesmdb"
+version = "0.2.0"
+description = "The NES Music Database (NES-MDB). Use machine learning to compose music for the Nintendo Entertainment System!"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE.txt"]
+authors = [{ name = "Chris Donahue", email = "cdonahue@ucsd.edu" }]
+keywords = ["music", "nes", "mir", "midi", "chiptune", "vgm"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Science/Research",
+  "Programming Language :: Python :: 3",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Programming Language :: Python :: 3.14",
+  "Programming Language :: Python :: 3 :: Only",
+  "Topic :: Multimedia :: Sound/Audio :: Conversion",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+# Lower bounds are the oldest release that provides an API this package needs
+# (see docs/QUALIFICATION.md for what each bound buys and what was tested).
+# There are deliberately no upper bounds: every known incompatibility has been
+# fixed in the source rather than pinned around, and CI qualifies the latest
+# release of each dependency on every supported Python version.
+dependencies = [
+  # 1.26 is the oldest NumPy with Python 3.12 wheels.
+  "numpy>=1.26",
+  # 1.11 is the oldest SciPy with Python 3.12 wheels; scipy.stats.mode has
+  # accepted keepdims= since 1.9, which this package relies on.
+  "scipy>=1.11",
+  # 0.2.11 is the oldest pretty_midi that does not import pkg_resources,
+  # which is absent from a default Python 3.12+ environment.
+  "pretty_midi>=0.2.11",
+  # 4.67 is the oldest tqdm free of datetime.utcfromtimestamp(), deprecated
+  # in Python 3.12.
+  "tqdm>=4.67",
+]
+
+[project.optional-dependencies]
+# librosa is needed only by nesmdb.cycle.vgm_dist. It is optional because it
+# pulls in numba, which lags new Python releases by several months (as of this
+# writing it has no Python 3.15 support), and nothing else in the package
+# needs it. 0.10 is the first release with the keyword-only signatures used
+# here.
+eval = ["librosa>=0.10"]
+dev = [
+  "pytest>=8",
+  "build>=1.2",
+]
+
+[project.scripts]
+nesmdb_convert = "nesmdb.convert:main"
+
+[project.urls]
+Homepage = "https://github.com/chrisdonahue/nesmdb"
+Source = "https://github.com/chrisdonahue/nesmdb"
+Issues = "https://github.com/chrisdonahue/nesmdb/issues"
+
+[tool.setuptools]
+# The native renderer is built separately (scripts/build_vgm2wav.py); nothing
+# here compiles or downloads C sources at install time.
+packages = ["nesmdb", "nesmdb.vgm", "nesmdb.score"]
+include-package-data = false
+
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"
+filterwarnings = [
+  "error::DeprecationWarning:nesmdb.*",
+  "error::RuntimeWarning:nesmdb.*",
+]

@@ -1,0 +1,50 @@
+NES-MDB (The NES Music Database)
+================================
+
+Copyright (c) 2018 Chris Donahue
+Licensed under the MIT License. See LICENSE.txt for the full text.
+
+Upstream project
+----------------
+  https://github.com/chrisdonahue/nesmdb
+
+Authors of the original work and of the accompanying paper
+("The NES Music Database: A multi-instrumental dataset with expressive
+performance attributes", ISMIR 2018):
+
+  Chris Donahue, Huanru Henry Mao, Julian McAuley
+
+This tree
+---------
+This is a Python 3 modernization of the upstream project, branched from
+upstream commit 7cef4858ddfc1cd986583e6083f138800cbcf0cd ("Update README.md",
+2024-12-22), which was the tip of `master` at the time of the port.
+
+The modernization preserves the original authorship, copyright and MIT
+licensing. No ownership is claimed over the original work. Changes are
+limited to Python 3 compatibility, dependency modernization, packaging,
+tests and documentation; the conversion algorithms, format definitions and
+NES APU semantics are those of the original authors.
+
+A full account of the changes is in docs/MIGRATION.md.
+
+Third-party components
+----------------------
+The native audio renderer (`vgm2wav`) is built, on demand and separately
+from Python package installation, from VGMPlay 0.40.8:
+
+  https://github.com/vgmrips/vgmplay-legacy
+  Copyright (c) Valley Bell and the VGMPlay contributors
+  Licensed under the GNU GPL v2 (see the VGMPlay source tree).
+
+VGMPlay source is neither vendored in nor distributed with this package.
+`scripts/build_vgm2wav.py` downloads a pinned, checksum-verified release
+tarball only when the user runs it explicitly. The two patches that script
+applies are described in its docstring and in docs/MIGRATION.md.
+
+Removed upstream content
+------------------------
+The five VGM files under `nesmdb/tests/data/` in the upstream tree
+(rips of commercial NES game music, used by the original Nose test suite)
+are not present here. The regression suite builds its own synthetic VGM
+fixtures instead; see tests/synth.py.

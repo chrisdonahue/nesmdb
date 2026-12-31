@@ -1,2 +1,8 @@
 *.pyc
-nesmdb.egg-info
+__pycache__/
+*.egg-info/
+build/
+dist/
+.venv*/
+.pytest_cache/
+nesmdb/vgm2wav
