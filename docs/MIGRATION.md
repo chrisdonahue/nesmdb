@@ -453,7 +453,7 @@ subprocess with an empty `$PATH` and no environment variables.
 ## 7. Testing
 
 `nose` is gone (it does not run on Python 3.10+). The suite is pytest,
-**437 tests**, and is self-contained: `tests/synth.py` assembles VGM 1.61
+**499 tests**, and is self-contained: `tests/synth.py` assembles VGM 1.61
 files from the file-format specification and the APU register map,
 independently of `nesmdb`, so a bug in the library cannot be masked by the
 fixture. No corpus download and no bundled music is required.
@@ -497,6 +497,7 @@ file, not the command list.
 | modern and legacy Python 2 pickles | `test_serialize.py` (16) |
 | CLI conversions, batch mode, exit codes | `test_cli.py` (22) |
 | renderer discovery, misconfiguration, failure | `test_renderer.py` (25) |
+| byte-for-byte parity with a literal transcription of the Python 2 `ndr_to_vgm` and `vgm_simplify` | `test_python2_parity.py` (62) |
 | native rendering and cycle distance (skips without a renderer) | `test_render_native.py` (20) |
 
 Comparisons are deterministic and structural: exact command lists, exact
@@ -507,6 +508,21 @@ asserting a tolerance.
 Legacy pickle fixtures are assembled opcode by opcode in
 `tests/legacy_pickle.py`, because Python 3 cannot emit a Python 2 `str`:
 `pickle.dumps(b'...')` produces `SHORT_BINBYTES`, never `SHORT_BINSTRING`.
+
+### Python 2 parity
+
+`tests/test_python2_parity.py` re-implements `ndr_to_vgm` and `vgm_simplify`
+exactly as the original did -- list of one-character strings, `''.join`
+flattening, `del vgm[i]`, EOF offset adjusted by the deleted byte count --
+substituting latin-1 `str` for Python 2 `str`, and asserts the rewritten
+`bytearray` versions emit identical bytes. Covered: six command streams, all
+seven channel-filter flag combinations, every wait form, data blocks, the
+FDS/dual-chip clock flags, every populated header field, and nine `ndr_to_vgm`
+edge cases including the 65535-sample wait boundary and the zero-length wait
+quirk. 62 assertions, all byte-equal.
+
+This is what justifies the claim that the VGM output is unchanged: it is
+checked against the old algorithm, not merely against itself.
 
 ---
 
@@ -553,7 +569,7 @@ Introduced by this port:
 
 **Added:** `pyproject.toml`, `MANIFEST.in`, `NOTICE`, `nesmdb/renderer.py`,
 `nesmdb/serialize.py`, `scripts/build_vgm2wav.py`,
-`.github/workflows/ci.yml`, `tests/` (12 test modules plus `conftest.py`, `synth.py` and
+`.github/workflows/ci.yml`, `tests/` (13 test modules plus `conftest.py`, `synth.py` and
 `legacy_pickle.py`), `docs/` (this file,
 `PR_ASSESSMENT.md`, `QUALIFICATION.md`).
 

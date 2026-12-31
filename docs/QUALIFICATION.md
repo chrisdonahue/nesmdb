@@ -5,8 +5,11 @@ executed on the machine described under [Test host](#test-host); claims that
 were *not* tested are marked as such and listed under
 [Untested](#untested-configurations).
 
-Suite: **437 pytest tests**, synthetic fixtures only. No NES-MDB corpus file
+Suite: **499 pytest tests**, synthetic fixtures only. No NES-MDB corpus file
 and no third-party musical recording was downloaded or used at any point.
+62 of those tests compare the rewritten VGM writers byte for byte against a
+literal transcription of the Python 2 algorithm, so "output unchanged" is
+measured rather than assumed.
 
 ---
 
@@ -18,10 +21,10 @@ VGMPlay 0.40.8 renderer.
 
 | Python | Install | Import | `nesmdb_convert` | Tests | Native render | Notes |
 |---|---|---|---|---|---|---|
-| 3.12.16 | pass | pass | pass | **425 passed, 12 skipped** | pass | skips are librosa-only tests |
-| 3.13.18 | pass | pass | pass | **425 passed, 12 skipped** | pass | skips are librosa-only tests |
-| 3.14.8 | pass | pass | pass | **425 passed, 12 skipped** | pass | skips are librosa-only tests |
-| 3.15.2 | pass | pass | pass | **425 passed, 12 skipped** | pass | **not a declared target**; core works, librosa unavailable |
+| 3.12.16 | pass | pass | pass | **487 passed, 12 skipped** | pass | skips are librosa-only tests |
+| 3.13.18 | pass | pass | pass | **487 passed, 12 skipped** | pass | skips are librosa-only tests |
+| 3.14.8 | pass | pass | pass | **487 passed, 12 skipped** | pass | skips are librosa-only tests |
+| 3.15.2 | pass | pass | pass | **487 passed, 12 skipped** | pass | **not a declared target**; core works, librosa unavailable |
 | 3.11 and older | — | — | — | — | — | not supported (`python_requires = ">=3.12"`) |
 | 2.7 | — | — | — | — | — | support deliberately removed |
 
@@ -30,8 +33,8 @@ skipped:
 
 | Python | numpy | librosa | Tests |
 |---|---|---|---|
-| 3.13.18 | 2.4.6 | 1.1.0 | **437 passed, 0 skipped** |
-| 3.14.8 | 2.5.5 | 1.1.0 | **437 passed, 0 skipped** |
+| 3.13.18 | 2.4.6 | 1.1.0 | **499 passed, 0 skipped** |
+| 3.14.8 | 2.5.5 | 1.1.0 | **499 passed, 0 skipped** |
 
 Importing `nesmdb`, `nesmdb.vgm`, `nesmdb.score`, `nesmdb.serialize` and
 `nesmdb.renderer` under `-W error::DeprecationWarning -W error::SyntaxWarning`
@@ -62,7 +65,7 @@ Python 3.12.16, `pip install --no-deps` of the wheel on top of exact pins:
 | scipy | 1.11.4 | |
 | pretty_midi | 0.2.11 | |
 | tqdm | 4.67.1 | |
-| | | **425 passed, 12 skipped** |
+| | | **487 passed, 12 skipped** |
 
 This job exists so the bounds in `pyproject.toml` are tested rather than
 asserted. It is reproduced in CI as the `floor` job.
