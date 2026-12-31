@@ -1,7 +1,25 @@
-from collections import Counter, OrderedDict
+"""NDR <-> NDF (NES disassembly, functional).
 
-from nesmdb.apu import *
-from nesmdb.vgm.bintypes import *
+An NDF expands each raw register write into one tuple per *function* that
+the write affects, so that downstream code manipulates named APU
+parameters rather than packed register bytes:
+
+    ('clock', <int>)
+    ('wait',  <int>)
+    ('apu', <ch>, <func>, <value>, <natoms>, <reg_offset>)
+
+``<ch>`` is one of ``p1 p2 tr no dm ch fc``; ``<func>`` is a two-letter
+function name from ``nesmdb.apu.register_function_bitmasks``; ``<value>``
+is the already-shifted field value; ``<natoms>`` counts how many register
+writes preceded this one since the last wait (used to reconstruct write
+ordering); ``<reg_offset>`` is the register's offset within the channel.
+"""
+
+from collections import OrderedDict
+
+from nesmdb.apu import (
+    func_to_bitmask, register_function_bitmasks, register_memory_offsets)
+from nesmdb.vgm.bintypes import b2c, b2h, c2b, h2b
 
 
 def ndr_to_ndf(ndr):
