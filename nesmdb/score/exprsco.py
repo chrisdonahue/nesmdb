@@ -1,3 +1,11 @@
+"""rawsco <-> exprsco (expressive score).
+
+An exprsco is ``(rate, nsamps, score)`` where ``score`` is a
+``(nframes, 4, 3) uint8`` array holding, per channel, ``(midi_note,
+velocity, timbre)``.  Pulse/triangle timers are converted to MIDI note
+numbers; the noise channel stores its period directly.
+"""
+
 from collections import defaultdict, Counter
 import math
 
@@ -47,17 +55,30 @@ def rawsco_to_exprsco(rawsco, midi_valid_range=(21, 108)):
 
 
 def exprsco_downsample(exprsco, rate, adaptive):
+  """Downsample an exprsco to ``rate`` frames per second.
+
+  ``rate=None`` selects the rate automatically by looking for the value in
+  ``[1, 24]`` that best divides the observed note onset intervals.
+
+  NOTE: the ``rate is None`` branch was unreachable upstream -- the
+  ``abs(rate - 44100.)`` guard above it raised ``TypeError`` first, so
+  ``nesmdb_convert ndf_to_exprsco`` crashed whenever ``--ndf_to_exprsco_rate``
+  was omitted (its documented default).  The guard is now ``None``-safe.
+
+  ``adaptive`` is accepted for signature compatibility and is unused, as
+  upstream.
+  """
   rate_prev, nsamps, exprsco = exprsco
   assert abs(rate_prev - 44100.) < 1e-6
-  if abs(rate - 44100.) < 1e-6:
+  if rate is not None and abs(rate - 44100.) < 1e-6:
     return (rate_prev, nsamps, exprsco)
 
   if rate is None:
     # Find note onsets
-    ch_to_last_note = {ch:0 for ch in xrange(4)}
+    ch_to_last_note = {ch:0 for ch in range(4)}
     ch_to_onsets = defaultdict(list)
-    for i in xrange(exprsco.shape[0]):
-      for j in xrange(4):
+    for i in range(exprsco.shape[0]):
+      for j in range(4):
         last_note = ch_to_last_note[j]
         note = exprsco[i, j, 0]
         if note > 0 and note != last_note:
@@ -67,7 +88,7 @@ def exprsco_downsample(exprsco, rate, adaptive):
     # Find note intervals
     intervals = Counter()
     for _, onsets in ch_to_onsets.items():
-      for i in xrange(1, len(onsets)):
+      for i in range(1, len(onsets)):
         interval = onsets[i] - onsets[i - 1]
         # Minimum length 1ms
         if interval > 44:
@@ -102,20 +123,25 @@ def exprsco_downsample(exprsco, rate, adaptive):
   rate = float(rate)
   ndown = int((nsamps / 44100.) * rate)
   score_low = np.zeros((ndown, 4, 3), dtype=np.uint8)
-  for i in xrange(ndown):
+  for i in range(ndown):
     t_lo = i / rate
     t_hi = (i + 1) / rate
     # TODO: round these instead of casting?
     samp_lo, samp_hi = [int(t * 44100.) for t in [t_lo, t_hi]]
     score_slice = exprsco[samp_lo:samp_hi]
-    for ch in xrange(4):
+    for ch in range(4):
       score_slice_ch = score_slice[:, ch, :]
       on_frames = np.where(score_slice_ch[:, 0] != 0)[0]
       if len(on_frames) > 0:
-        score_low[i, ch, :] = mode(score_slice_ch[on_frames])[0][0]
+        # NOTE: keepdims=True restores the pre-SciPy-1.11 return shape.
+        # With the modern default (keepdims=False) `mode(...)[0]` is a
+        # 1-D array of per-field modes, so `[0][0]` yielded a single
+        # scalar that then broadcast over (note, velocity, timbre) --
+        # silently replacing velocity and timbre with the note's mode.
+        score_low[i, ch, :] = mode(score_slice_ch[on_frames], keepdims=True)[0][0]
       else:
         score_low[i, ch, :2] = 0
-        score_low[i, ch, 2] = mode(score_slice_ch[:, 2])[0][0]
+        score_low[i, ch, 2] = mode(score_slice_ch[:, 2], keepdims=True)[0][0]
 
   return (rate, nsamps, score_low)
 

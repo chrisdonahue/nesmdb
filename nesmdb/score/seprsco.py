@@ -1,3 +1,12 @@
+"""exprsco <-> seprsco (separated score).
+
+A seprsco is ``(rate, nsamps, score)`` where ``score`` is a
+``(nframes, 4) uint8`` array of MIDI note numbers only: the four voices stay
+separate but velocity and timbre are discarded.  The conversion is
+intentionally lossy; ``seprsco_to_exprsco`` restores a fixed velocity of 15
+(0 for triangle, which has no volume control).
+"""
+
 import numpy as np
 
 
