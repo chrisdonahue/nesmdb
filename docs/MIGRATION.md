@@ -453,7 +453,7 @@ subprocess with an empty `$PATH` and no environment variables.
 ## 7. Testing
 
 `nose` is gone (it does not run on Python 3.10+). The suite is pytest,
-**499 tests**, and is self-contained: `tests/synth.py` assembles VGM 1.61
+**511 tests**, and is self-contained: `tests/synth.py` assembles VGM 1.61
 files from the file-format specification and the APU register map,
 independently of `nesmdb`, so a bug in the library cannot be masked by the
 fixture. No corpus download and no bundled music is required.
@@ -496,6 +496,7 @@ file, not the command list.
 | text representation | `test_nd_txt.py` (16) |
 | modern and legacy Python 2 pickles | `test_serialize.py` (16) |
 | CLI conversions, batch mode, exit codes | `test_cli.py` (22) |
+| every documented `*_to_wav` CLI path and the README examples (skips without a renderer) | `test_cli_render.py` (12) |
 | renderer discovery, misconfiguration, failure | `test_renderer.py` (25) |
 | byte-for-byte parity with a literal transcription of the Python 2 `ndr_to_vgm` and `vgm_simplify` | `test_python2_parity.py` (62) |
 | native rendering and cycle distance (skips without a renderer) | `test_render_native.py` (20) |
@@ -569,7 +570,7 @@ Introduced by this port:
 
 **Added:** `pyproject.toml`, `MANIFEST.in`, `NOTICE`, `nesmdb/renderer.py`,
 `nesmdb/serialize.py`, `scripts/build_vgm2wav.py`,
-`.github/workflows/ci.yml`, `tests/` (13 test modules plus `conftest.py`, `synth.py` and
+`.github/workflows/ci.yml`, `tests/` (14 test modules plus `conftest.py`, `synth.py` and
 `legacy_pickle.py`), `docs/` (this file,
 `PR_ASSESSMENT.md`, `QUALIFICATION.md`).
 
