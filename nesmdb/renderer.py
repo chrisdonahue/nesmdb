@@ -3,7 +3,8 @@
 NES-MDB renders audio by shelling out to ``vgm2wav``, a small driver built
 from VGMPlay's NES APU emulation.  Building that C program is deliberately
 *not* part of installing this Python package (see ``scripts/build_vgm2wav.py``
-and ``docs/INSTALL.md``), so importing ``nesmdb`` never requires it and
+and the README's "Native renderer" section), so importing ``nesmdb``
+never requires it and
 every non-rendering conversion works without it.
 
 Discovery order (first hit wins)

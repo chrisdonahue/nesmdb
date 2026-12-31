@@ -1,0 +1,225 @@
+name: CI
+
+# Qualification matrix, mirroring docs/QUALIFICATION.md:
+#   * Linux is the primary platform and runs everything, including the native
+#     renderer and the optional librosa-backed distance metric.
+#   * macOS and Windows qualify the Python package only; the renderer is
+#     covered separately (macOS) or not at all (Windows, see the doc).
+#   * A floor job pins every dependency to the lower bound declared in
+#     pyproject.toml, so the bounds are tested rather than asserted.
+#   * No job downloads the NES-MDB corpus or any musical material: the test
+#     suite builds its own synthetic VGM fixtures.
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: '1'
+
+jobs:
+  # --- Primary platform: full suite including native rendering -------------
+  linux:
+    name: linux / py${{ matrix.python }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install build prerequisites for the native renderer
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential zlib1g-dev
+
+      - name: Cache the built renderer
+        id: renderer-cache
+        uses: actions/cache@v4
+        with:
+          path: build/renderer
+          # Rebuild whenever the pinned revision or the patches change.
+          key: vgm2wav-${{ runner.os }}-${{ hashFiles('scripts/build_vgm2wav.py') }}
+
+      - name: Build vgm2wav from the pinned VGMPlay revision
+        if: steps.renderer-cache.outputs.cache-hit != 'true'
+        run: python scripts/build_vgm2wav.py --out-dir build/renderer
+
+      - name: Install the package and its optional extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install '.[eval,dev]'
+
+      - name: Report the resolved environment
+        run: |
+          python -c "import sys; print(sys.version)"
+          python -m pip list
+          python -c "import nesmdb.renderer as r; print(r.describe_discovery())"
+        env:
+          NESMDB_VGM2WAV: ${{ github.workspace }}/build/renderer/vgm2wav
+
+      - name: Run the regression suite
+        run: pytest -v
+        env:
+          NESMDB_VGM2WAV: ${{ github.workspace }}/build/renderer/vgm2wav
+
+      - name: Assert the renderer really was exercised
+        # pytest skips the native tests when no renderer is found, so assert
+        # discovery succeeded rather than trusting a green skip.
+        run: |
+          python -c "
+          from nesmdb import renderer
+          print('resolved:', renderer.find_renderer())"
+        env:
+          NESMDB_VGM2WAV: ${{ github.workspace }}/build/renderer/vgm2wav
+
+  # --- Dependency lower bounds ---------------------------------------------
+  floor:
+    name: linux / py3.12 / minimum dependencies
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install at the declared lower bounds
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install \
+            'numpy==1.26.4' 'scipy==1.11.4' 'pretty_midi==0.2.11' \
+            'tqdm==4.67.1' 'pytest>=8'
+          python -m pip install --no-deps .
+      - run: python -m pip list
+      - run: pytest -q
+
+  # --- Secondary platforms: Python package only ----------------------------
+  other-platforms:
+    name: ${{ matrix.os }} / py${{ matrix.python }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+        python: ['3.12', '3.14']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Install the package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install '.[dev]'
+      - run: python -m pip list
+      - name: Run the regression suite (renderer tests skip)
+        run: pytest -q
+      - name: Confirm a missing renderer does not break anything else
+        run: python -c "import nesmdb, nesmdb.renderer; print(nesmdb.renderer.describe_discovery())"
+
+  # --- Native renderer on macOS --------------------------------------------
+  renderer-macos:
+    name: macos / native renderer
+    runs-on: macos-latest
+    continue-on-error: true   # informational: see docs/QUALIFICATION.md
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: brew install zlib
+      - name: Build vgm2wav from the pinned VGMPlay revision
+        run: python scripts/build_vgm2wav.py --out-dir build/renderer
+      - name: Install the package
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install '.[dev]'
+      - name: Run the native rendering tests
+        run: pytest tests/test_render_native.py -q
+        env:
+          NESMDB_VGM2WAV: ${{ github.workspace }}/build/renderer/vgm2wav
+
+  # --- Packaging ------------------------------------------------------------
+  packaging:
+    name: sdist / wheel / editable
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install --upgrade pip build twine
+
+      - name: Build the distributions
+        run: python -m build
+
+      - name: Check distribution metadata
+        run: twine check dist/*
+
+      - name: Assert no musical data and no tests are shipped in the wheel
+        run: |
+          python - <<'PY'
+          import glob, zipfile
+          whl, = glob.glob('dist/*.whl')
+          names = zipfile.ZipFile(whl).namelist()
+          bad = [n for n in names
+                 if n.startswith('tests/')
+                 or n.endswith(('.vgm', '.mp3', '.wav', '.mid'))]
+          assert not bad, bad
+          assert any(n == 'nesmdb/renderer.py' for n in names), names
+          print('wheel contents OK ({} files)'.format(len(names)))
+          PY
+
+      - name: Install the wheel into a clean environment and import it
+        run: |
+          python -m venv /tmp/wheel-env
+          /tmp/wheel-env/bin/python -m pip install --upgrade pip
+          /tmp/wheel-env/bin/python -m pip install dist/*.whl
+          cd /tmp
+          /tmp/wheel-env/bin/python -c "import nesmdb; print(nesmdb.__version__)"
+          /tmp/wheel-env/bin/nesmdb_convert --help > /dev/null
+
+      - name: Install the sdist into a clean environment and import it
+        run: |
+          python -m venv /tmp/sdist-env
+          /tmp/sdist-env/bin/python -m pip install --upgrade pip
+          /tmp/sdist-env/bin/python -m pip install dist/*.tar.gz
+          cd /tmp
+          /tmp/sdist-env/bin/python -c "import nesmdb; print(nesmdb.__version__)"
+
+      - name: Editable install
+        run: |
+          python -m venv /tmp/editable-env
+          /tmp/editable-env/bin/python -m pip install --upgrade pip
+          /tmp/editable-env/bin/python -m pip install -e '.[dev]'
+          /tmp/editable-env/bin/python -c "import nesmdb; print(nesmdb.__file__)"
+          /tmp/editable-env/bin/pytest -q
+
+      - name: Assert installation never fetched or built native source
+        # The original setup.py downloaded and compiled VGMPlay into
+        # /tmp/build_vgmplay and dropped the binary next to the package.
+        # Neither may happen now.
+        run: |
+          test ! -e /tmp/build_vgmplay
+          for env in /tmp/wheel-env /tmp/sdist-env /tmp/editable-env; do
+            if find "$env" -name 'vgm2wav' -print -quit | grep -q .; then
+              echo "unexpected renderer binary inside $env" >&2
+              exit 1
+            fi
+          done
+          echo "no native source was downloaded or built during installation"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: distributions
+          path: dist/*

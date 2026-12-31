@@ -2,7 +2,8 @@
 """Build the native ``vgm2wav`` renderer from a pinned VGMPlay revision.
 
 This is deliberately **not** run by ``pip install``. Installing the Python
-package never downloads or compiles anything; see ``docs/INSTALL.md``.
+package never downloads or compiles anything; see the README and
+docs/MIGRATION.md.
 
     python scripts/build_vgm2wav.py --out-dir build/renderer
 
