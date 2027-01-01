@@ -33,7 +33,7 @@ jobs:
       matrix:
         python: ['3.12', '3.13', '3.14']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Exclude the one musical asset this repository tracks --
           # static/nlm_generated.mp3, the original author's NLM demonstration
@@ -71,7 +71,7 @@ jobs:
           echo "checkout contains no musical assets"
 
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
 
@@ -128,7 +128,7 @@ jobs:
     name: linux / py3.12 / minimum dependencies
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Exclude the one musical asset this repository tracks --
           # static/nlm_generated.mp3, the original author's NLM demonstration
@@ -165,7 +165,7 @@ jobs:
           fi
           echo "checkout contains no musical assets"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
       - name: Install at the declared lower bounds
@@ -194,7 +194,7 @@ jobs:
         os: [macos-latest, windows-latest]
         python: ['3.12', '3.14']
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Exclude the one musical asset this repository tracks --
           # static/nlm_generated.mp3, the original author's NLM demonstration
@@ -231,7 +231,7 @@ jobs:
           fi
           echo "checkout contains no musical assets"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python }}
       - name: Install the package
@@ -254,7 +254,7 @@ jobs:
     runs-on: macos-latest
     continue-on-error: true   # informational: see docs/QUALIFICATION.md
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Exclude the one musical asset this repository tracks --
           # static/nlm_generated.mp3, the original author's NLM demonstration
@@ -291,7 +291,7 @@ jobs:
           fi
           echo "checkout contains no musical assets"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - run: brew install zlib
@@ -311,7 +311,7 @@ jobs:
     name: sdist / wheel / editable
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           # Exclude the one musical asset this repository tracks --
           # static/nlm_generated.mp3, the original author's NLM demonstration
@@ -348,7 +348,7 @@ jobs:
           fi
           echo "checkout contains no musical assets"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: '3.13'
       - run: python -m pip install --upgrade pip build twine
