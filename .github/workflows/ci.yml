@@ -35,11 +35,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Blobless checkout of this repository. It contains no
-          # musical assets, and the assertion step below keeps it that
-          # way; the renderer's own source is fetched separately, with
+          # Exclude the one musical asset this repository tracks --
+          # static/nlm_generated.mp3, the original author's NLM demonstration
+          # clip -- before its contents are fetched. It stays tracked in git;
+          # it is simply not materialised here, because nothing in CI needs
+          # it.
+          #
+          # Both inputs are required. `filter: blob:none` alone defers blob
+          # transfer but still checks out the whole tree, which lazily fetches
+          # every blob including the mp3; the sparse rules are what keep it
+          # out of the working tree, and the filter is what keeps its bytes
+          # off the wire. Cone mode cannot express "everything except one
+          # file", hence the negation and `sparse-checkout-cone-mode: false`.
+          #
+          # The renderer's own source is fetched separately, with
           # VGMPlay/XMasFiles/ excluded before transfer.
           filter: blob:none
+          sparse-checkout: |
+            /*
+            !/static/nlm_generated.mp3
+          sparse-checkout-cone-mode: false
       - name: Assert the checkout carries no musical assets
         shell: bash
         run: |
@@ -115,11 +130,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Blobless checkout of this repository. It contains no
-          # musical assets, and the assertion step below keeps it that
-          # way; the renderer's own source is fetched separately, with
+          # Exclude the one musical asset this repository tracks --
+          # static/nlm_generated.mp3, the original author's NLM demonstration
+          # clip -- before its contents are fetched. It stays tracked in git;
+          # it is simply not materialised here, because nothing in CI needs
+          # it.
+          #
+          # Both inputs are required. `filter: blob:none` alone defers blob
+          # transfer but still checks out the whole tree, which lazily fetches
+          # every blob including the mp3; the sparse rules are what keep it
+          # out of the working tree, and the filter is what keeps its bytes
+          # off the wire. Cone mode cannot express "everything except one
+          # file", hence the negation and `sparse-checkout-cone-mode: false`.
+          #
+          # The renderer's own source is fetched separately, with
           # VGMPlay/XMasFiles/ excluded before transfer.
           filter: blob:none
+          sparse-checkout: |
+            /*
+            !/static/nlm_generated.mp3
+          sparse-checkout-cone-mode: false
       - name: Assert the checkout carries no musical assets
         shell: bash
         run: |
@@ -166,11 +196,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Blobless checkout of this repository. It contains no
-          # musical assets, and the assertion step below keeps it that
-          # way; the renderer's own source is fetched separately, with
+          # Exclude the one musical asset this repository tracks --
+          # static/nlm_generated.mp3, the original author's NLM demonstration
+          # clip -- before its contents are fetched. It stays tracked in git;
+          # it is simply not materialised here, because nothing in CI needs
+          # it.
+          #
+          # Both inputs are required. `filter: blob:none` alone defers blob
+          # transfer but still checks out the whole tree, which lazily fetches
+          # every blob including the mp3; the sparse rules are what keep it
+          # out of the working tree, and the filter is what keeps its bytes
+          # off the wire. Cone mode cannot express "everything except one
+          # file", hence the negation and `sparse-checkout-cone-mode: false`.
+          #
+          # The renderer's own source is fetched separately, with
           # VGMPlay/XMasFiles/ excluded before transfer.
           filter: blob:none
+          sparse-checkout: |
+            /*
+            !/static/nlm_generated.mp3
+          sparse-checkout-cone-mode: false
       - name: Assert the checkout carries no musical assets
         shell: bash
         run: |
@@ -211,11 +256,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Blobless checkout of this repository. It contains no
-          # musical assets, and the assertion step below keeps it that
-          # way; the renderer's own source is fetched separately, with
+          # Exclude the one musical asset this repository tracks --
+          # static/nlm_generated.mp3, the original author's NLM demonstration
+          # clip -- before its contents are fetched. It stays tracked in git;
+          # it is simply not materialised here, because nothing in CI needs
+          # it.
+          #
+          # Both inputs are required. `filter: blob:none` alone defers blob
+          # transfer but still checks out the whole tree, which lazily fetches
+          # every blob including the mp3; the sparse rules are what keep it
+          # out of the working tree, and the filter is what keeps its bytes
+          # off the wire. Cone mode cannot express "everything except one
+          # file", hence the negation and `sparse-checkout-cone-mode: false`.
+          #
+          # The renderer's own source is fetched separately, with
           # VGMPlay/XMasFiles/ excluded before transfer.
           filter: blob:none
+          sparse-checkout: |
+            /*
+            !/static/nlm_generated.mp3
+          sparse-checkout-cone-mode: false
       - name: Assert the checkout carries no musical assets
         shell: bash
         run: |
@@ -253,11 +313,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Blobless checkout of this repository. It contains no
-          # musical assets, and the assertion step below keeps it that
-          # way; the renderer's own source is fetched separately, with
+          # Exclude the one musical asset this repository tracks --
+          # static/nlm_generated.mp3, the original author's NLM demonstration
+          # clip -- before its contents are fetched. It stays tracked in git;
+          # it is simply not materialised here, because nothing in CI needs
+          # it.
+          #
+          # Both inputs are required. `filter: blob:none` alone defers blob
+          # transfer but still checks out the whole tree, which lazily fetches
+          # every blob including the mp3; the sparse rules are what keep it
+          # out of the working tree, and the filter is what keeps its bytes
+          # off the wire. Cone mode cannot express "everything except one
+          # file", hence the negation and `sparse-checkout-cone-mode: false`.
+          #
+          # The renderer's own source is fetched separately, with
           # VGMPlay/XMasFiles/ excluded before transfer.
           filter: blob:none
+          sparse-checkout: |
+            /*
+            !/static/nlm_generated.mp3
+          sparse-checkout-cone-mode: false
       - name: Assert the checkout carries no musical assets
         shell: bash
         run: |
