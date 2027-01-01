@@ -91,7 +91,9 @@ effort" and promised to test it. It was never tested or merged.
   wrap read-only iterations and were dropped as noise.
 * **The macOS `clock_gettime` rename and the `MACOSX = 1` makefile switch**
   — a real portability finding, carried into
-  `scripts/build_vgm2wav.py`'s macOS path.
+  `scripts/build_vgm2wav.py`'s macOS path. NESMDB-002 later found it
+  necessary but not sufficient: `MACOSX = 1` also forces libao back on. See
+  `QUALIFICATION_MACOS.md` §4.
 
 ### Rejected
 

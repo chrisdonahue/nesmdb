@@ -410,6 +410,12 @@ GCC 7.3.1 (pre-`-fno-common`, pre-C23) and GCC 16 (both defaults changed):
    `MACOSX = 1` makefile switch is enabled and VGMPlay's private
    `clock_gettime` shim renamed, since modern macOS provides it — a finding
    taken from PR #11.
+4. **macOS, found in NESMDB-002.** The Makefile turns `USE_LIBAO` back on
+   whenever `MACOSX` is set, so the two PR #11 patches alone fail with
+   `'ao/ao.h' file not found`. On macOS the script also removes that forced
+   re-enable. It gives `Stream.c`'s unused OSS output path the five
+   constants it needs, because macOS has no `<linux/soundcard.h>`. See
+   [`QUALIFICATION_MACOS.md`](QUALIFICATION_MACOS.md) §4.
 
 ### Pinning
 
@@ -570,9 +576,9 @@ Introduced by this port:
 
 **Added:** `pyproject.toml`, `MANIFEST.in`, `NOTICE`, `nesmdb/renderer.py`,
 `nesmdb/serialize.py`, `scripts/build_vgm2wav.py`,
-`.github/workflows/ci.yml`, `tests/` (14 test modules plus `conftest.py`, `synth.py` and
+`.github/workflows/ci.yml`, `tests/` (15 test modules plus `conftest.py`, `synth.py` and
 `legacy_pickle.py`), `docs/` (this file,
-`PR_ASSESSMENT.md`, `QUALIFICATION.md`).
+`PR_ASSESSMENT.md`, `QUALIFICATION.md`, `QUALIFICATION_MACOS.md`).
 
 **Removed:** `setup.py`, `setup.cfg`, `nesmdb/tests/` (including the five
 bundled *Lawn Mower* VGM files).

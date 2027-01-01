@@ -124,7 +124,7 @@ upper bound is declared. If you hit this, use `--prerelease disallow` or pin
 | OS | Python package | Native renderer | How verified |
 |---|---|---|---|
 | **Linux** (primary) | **qualified** | **qualified** | full suite on 4 interpreters, wheel + sdist + editable, renderer built from source and rendering verified |
-| macOS | *not tested here* | *not tested here* | CI job defined (`other-platforms`, `renderer-macos`); the macOS renderer patches (`MACOSX = 1`, `clock_gettime` rename) were adopted from PR #11 and are **not** verified by this work |
+| macOS | **qualified** (NESMDB-002) | **qualified** (NESMDB-002), after a build-script fix | macOS 26.7.4, Apple M3 Pro, Apple clang 21; see [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md). The PR #11 patches alone did **not** build |
 | Windows | *not tested here* | **not supported** | CI job defined (`other-platforms`) for the Python package. Windows portability was *addressed* (temporary-file handling, `shutil.which`, argument-list subprocess calls) but not executed |
 
 Linux is the primary qualification platform, as required. The macOS and
@@ -155,7 +155,7 @@ Built from VGMPlay **0.40.8**, pinned by tag and verified against SHA-256
 | GCC 16.x | `-std=gnu11` | **not** applied | fails: `multiple definition of 'VGMEnd'` |
 | GCC 16.x | `-std=gnu11` | applied | **links, renders correctly** |
 | Clang | — | — | *not tested* |
-| macOS / Apple clang | — | — | *not tested* |
+| Apple clang 21 (macOS, arm64 and x86_64) | `gnu11` or default (gnu17) | applied or not | **links, renders correctly**; see [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md) |
 | Windows / MSVC or MinGW | — | — | *not tested; not supported* |
 
 So the original renderer version **can** still be built reproducibly, with
@@ -241,12 +241,13 @@ the package, and does not arise on any distribution from 2019 onward.
 
 Reported explicitly rather than implied:
 
-* **macOS** — neither the Python package nor the renderer was executed. The
-  renderer's macOS patches are inherited from PR #11 and unverified.
+* **macOS** — qualified separately under NESMDB-002, on arm64 only; see
+  [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md) §5 for what remains
+  untested there.
 * **Windows** — not executed. The renderer is not supported there at all;
   use WSL or supply a prebuilt `vgm2wav.exe` via `$NESMDB_VGM2WAV`.
-* **Non-x86_64 architectures** (arm64, aarch64) — not executed, for either
-  the package or the renderer.
+* **Non-x86_64 architectures** — Linux aarch64 not executed. macOS arm64
+  was qualified under NESMDB-002.
 * **Clang** for the renderer — not executed. Clang 18+ defaults to C23, so
   the same `-std=gnu11` pin should apply, but this was not confirmed.
 * **PyPy and other implementations** — not executed.
