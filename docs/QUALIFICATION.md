@@ -321,10 +321,15 @@ Wheel contents were asserted to contain no `tests/`, no `.vgm`, `.mp3`,
 
 | Artifact | SHA-256 |
 |---|---|
-| `nesmdb-0.2.1-py3-none-any.whl` | `3f60ee292c7075c365ea1b9209a3c30f8059242317a3055db4d20c0a6224274d` |
+| `nesmdb-0.2.1-py3-none-any.whl` (contribution branch) | `087a263652b27c2a61663eebeb211d737e6393d7e872b972de682d5a63ce8c61` |
+| `nesmdb-0.2.1-py3-none-any.whl` (at the `v0.2.1` tag) | `3f60ee292c7075c365ea1b9209a3c30f8059242317a3055db4d20c0a6224274d` |
 | `vgm2wav` (VGMPlay 0.40.8, GCC 7.3.1, `-std=gnu11`) | `0c48aa369de75b43266626bff9b8ee79108765a4314202cce3cdff2c986fcdc2` |
 
 Reproducibility, stated exactly:
+
+The two wheels differ only because `README.md` is embedded in the wheel
+metadata and the contribution branch restates the platform scope there; the
+`nesmdb/` payload is identical, and identical to v0.2.0's.
 
 * **The wheel is reproducible** from the tagged tree with
   `SOURCE_DATE_EPOCH=1767225600` (two independent builds agree). Without a
