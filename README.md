@@ -182,9 +182,11 @@ The aforementioned formats are derived from the [VGM format](http://vgmrips.net/
 
 `nesmdb` is a Python package which can render your generated music through an emulation of the NES synthesizer. Additionally, it can convert between dataset formats or convert new VGM files into the existing formats.
 
-Supported Python versions: **3.12, 3.13 and 3.14**. Python 3.15 works for
-everything except `nesmdb.cycle.vgm_dist`, whose optional librosa dependency
-has no 3.15 support yet. Python 2 is no longer supported.
+Supported Python versions: **3.12, 3.13 and 3.14**. Python 3.15 runs the core
+package on both qualified platforms; the optional `[eval]` extra needed by
+`nesmdb.cycle.vgm_dist` depends on numba, whose 3.15 wheel availability is
+platform-specific — present for macOS arm64, absent for Linux x86_64 at the
+time of testing. Python 2 is no longer supported.
 
 Qualified platforms: **Linux** (primary) and **macOS on Apple silicon**.
 Windows is **known failing in CI and not qualified** — the failure is in the

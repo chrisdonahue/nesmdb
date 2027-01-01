@@ -28,7 +28,7 @@ Two patches are applied to the pinned source, both recorded in
    with ``-fcommon`` is offered as ``--fcommon`` for comparison.
 2. The C standard is pinned to ``gnu11``. VGMPlay 0.40.8 ships a private
    ``stdbool.h`` containing ``typedef ... bool``, which C23 forbids, and
-   GCC 14+ / Clang 18+ default to C23::
+   some recent compilers default to C23 (observed with GCC 16)::
 
        error: 'bool' cannot be defined via 'typedef'
 
@@ -507,7 +507,8 @@ def prepare_source(src_dir, use_fcommon, is_macos=None):
 
 
 #: VGMPlay 0.40.8 ships its own `stdbool.h` with `typedef ... bool`, which is
-#: illegal in C23. GCC 14+ and Clang 18+ default to C23, so the standard is
+#: illegal in C23. Some recent compilers default to C23 (observed with
+#: GCC 16; Apple clang 21 still defaults to gnu17), so the standard is
 #: pinned. gnu11 is understood by every compiler from GCC 4.7 onward (gnu17
 #: would exclude GCC 7, still shipped on some LTS distributions).
 C_STANDARD = '-std=gnu11'

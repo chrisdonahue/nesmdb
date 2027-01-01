@@ -392,8 +392,9 @@ Reported explicitly rather than implied:
   use WSL or supply a prebuilt `vgm2wav.exe` via `$NESMDB_VGM2WAV`.
 * **Non-x86_64 architectures** — Linux aarch64 not executed. macOS arm64
   was qualified under NESMDB-002.
-* **Clang** for the renderer — not executed. Clang 18+ defaults to C23, so
-  the same `-std=gnu11` pin should apply, but this was not confirmed.
+* **Mainline Clang** for the renderer — not executed. Apple clang 21 was
+  (see QUALIFICATION_MACOS.md) and defaults to gnu17, so it needed no pin;
+  whether a mainline Clang defaults to C23 was not established here.
 * **PyPy and other implementations** — not executed.
 * **Free-threaded CPython** (`3.13t`, `3.14t`) — not executed. Nothing in
   the package holds global mutable state except the renderer override, so no

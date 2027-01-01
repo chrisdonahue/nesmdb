@@ -402,8 +402,9 @@ GCC 7.3.1 (pre-`-fno-common`, pre-C23) and GCC 16 (both defaults changed):
 | GCC 16, `-std=gnu11`, `extern bool VGMEnd;` | links, renders correctly |
 
 1. **C23.** VGMPlay ships a private `stdbool.h` containing
-   `typedef ... bool`, which C23 forbids. GCC 14+ and Clang 18+ default to
-   C23. The script pins `-std=gnu11` (not `gnu17`, which GCC 7 does not
+   `typedef ... bool`, which C23 forbids. Some recent compilers default to
+   C23 — observed here with GCC 16; Apple clang 21 still defaults to gnu17,
+   so this is a per-toolchain behaviour rather than a version rule. The script pins `-std=gnu11` (not `gnu17`, which GCC 7 does not
    accept).
 2. **`-fno-common`.** `bool VGMEnd;` is defined at `VGMPlay.c:398` and again
    at `VGMPlay_AddFmts.c:120`. GCC 10 made `-fno-common` the default, so the

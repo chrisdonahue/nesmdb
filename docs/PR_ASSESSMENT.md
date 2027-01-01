@@ -194,10 +194,10 @@ default branch. The PR body gives a precise diagnosis:
 
 * **One further blocker the PR did not reach,** because GCC 10-era compilers
   still defaulted to C17: VGMPlay 0.40.8 ships a private `stdbool.h`
-  containing `typedef ... bool`, which C23 forbids. GCC 14+ and Clang 18+
-  default to C23 and fail with `error: 'bool' cannot be defined via
-  'typedef'` before reaching the link step at all. The build script pins
-  `-std=gnu11`.
+  containing `typedef ... bool`, which C23 forbids. A compiler defaulting
+  to C23 fails with `error: 'bool' cannot be defined via 'typedef'` before
+  reaching the link step at all — observed here with GCC 16. The build
+  script pins `-std=gnu11`.
 
 ---
 
