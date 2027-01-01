@@ -95,6 +95,85 @@ class TestNativeRendering:
     assert np.array_equal(vgm_to_wav(melody), vgm_to_wav(again))
 
 
+def _peak_hz(wav):
+  """Fundamental via a Hann-windowed FFT with parabolic peak interpolation."""
+  x = (wav - wav.mean()) * np.hanning(len(wav))
+  spectrum = np.abs(np.fft.rfft(x))
+  k = int(np.argmax(spectrum[1:])) + 1
+  a, b, c = np.log(spectrum[k - 1:k + 2] + 1e-30)
+  return (k + 0.5 * (a - c) / (a - 2 * b + c)) * 44100. / len(wav)
+
+
+def _tone(channel, timer, clock):
+  lo, hi = timer & 0xff, (timer >> 8) | 0x08
+  regs = {
+      'p1': [(0x15, 0x01), (0x00, 0xbf), (0x01, 0x08), (0x02, lo), (0x03, hi)],
+      'p2': [(0x15, 0x02), (0x04, 0xbf), (0x05, 0x08), (0x06, lo), (0x07, hi)],
+      'tr': [(0x15, 0x04), (0x08, 0xff), (0x0a, lo), (0x0b, hi)],
+  }[channel]
+  return synth.build_vgm(
+      [synth.apu(0x17, 0x40)] + [synth.apu(r, v) for r, v in regs]
+      + [synth.wait(44100)], clock=clock)
+
+
+class TestRenderingAccuracy:
+  """Pitch, timing and channel isolation, independent of host platform."""
+
+  @pytest.mark.parametrize('clock', [synth.NTSC_CLOCK, synth.PAL_CLOCK],
+                           ids=['ntsc', 'pal'])
+  @pytest.mark.parametrize('channel', ['p1', 'p2', 'tr'])
+  @pytest.mark.parametrize('timer', [0x07e, 0x1ab, 0x3f8])
+  def test_pitch_matches_the_apu_timer_formula(self, channel, timer, clock):
+    # Pulse: f = clock / (16 (t + 1)); triangle is a 32-step sequencer.
+    divider = 32 if channel == 'tr' else 16
+    expected = clock / (divider * (timer + 1))
+    measured = _peak_hz(vgm_to_wav(_tone(channel, timer, clock)))
+    assert abs(1200 * np.log2(measured / expected)) < 2.0, measured
+
+  @pytest.mark.parametrize('waits, nsamps', [
+      ([synth.wait(1000)], 1000),
+      ([synth.wait_ntsc_frame()] * 3, 3 * 735),
+      ([synth.wait_pal_frame()] * 2, 2 * 882),
+      ([synth.wait_short(16), synth.wait_short(7), synth.wait_short(1)], 24),
+  ], ids=['0x61', '0x62', '0x63', '0x7n'])
+  def test_wait_commands_delay_onset_by_exactly_their_length(
+      self, waits, nsamps):
+    def onset(pre):
+      wav = vgm_to_wav(synth.build_vgm(
+          [synth.apu(0x17, 0x40), synth.apu(0x15, 0x01),
+           synth.apu(0x00, 0xbf), synth.apu(0x01, 0x08)] + pre
+          + [synth.apu(0x02, 0xfd), synth.apu(0x03, 0x08), synth.wait(4410)]))
+      return int(np.argmax(np.abs(wav) > 0))
+    # Compared against an undelayed onset so the emulator's fixed output
+    # latency cancels out. One sample of slack: the APU clock runs ~40.58
+    # cycles per output sample, so the first audible sample can land one
+    # sample either side depending on where the write falls in that phase.
+    assert abs(onset(waits) - onset([]) - nsamps) <= 1
+
+  def test_muting_isolates_a_channel_exactly(self):
+    """Pulse 1 soloed out of a four-channel mix renders byte-identically to
+    a stream that only ever wrote pulse 1."""
+    from nesmdb.vgm import vgm_simplify
+    full = synth.build_vgm(synth.all_channel_commands(include_filtered=False))
+    solo, _ = vgm_simplify(full, nop2=True, notr=True, nono=True)
+    only = synth.build_vgm([
+        synth.apu(0x17, 0x40), synth.apu(0x15, 0x1f),
+        synth.apu(0x00, 0x9f), synth.apu(0x01, 0x08),
+        synth.apu(0x02, 0xc9), synth.apu(0x03, 0x08),
+        synth.wait(4410), synth.apu(0x15, 0x00), synth.wait(441)])
+    only, _ = vgm_simplify(only)
+    assert np.array_equal(vgm_to_wav(solo), vgm_to_wav(only))
+
+  @pytest.mark.parametrize('keep', ['p1', 'p2', 'tr', 'no'])
+  def test_every_channel_is_audible_alone(self, keep):
+    from nesmdb.vgm import vgm_simplify
+    flags = {'p1': 'nop1', 'p2': 'nop2', 'tr': 'notr', 'no': 'nono'}
+    full = synth.build_vgm(synth.all_channel_commands(include_filtered=False))
+    solo, _ = vgm_simplify(
+        full, **{f: True for c, f in flags.items() if c != keep})
+    assert float(np.abs(vgm_to_wav(solo)).max()) > 0.0
+
+
 class TestCycleDistance:
   """Round-trip fidelity, measured the way the upstream suite measured it.
 
