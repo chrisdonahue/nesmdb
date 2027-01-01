@@ -230,8 +230,8 @@ approximating; see MIGRATION.md §7.
 
 | Mode | Command | Result |
 |---|---|---|
-| wheel | `pip install dist/nesmdb-0.2.0-py3-none-any.whl` | pass, on 3.12 / 3.13 / 3.14 / 3.15 |
-| sdist | `pip install dist/nesmdb-0.2.0.tar.gz` | pass (3.13), with full dependency resolution |
+| wheel | `pip install dist/nesmdb-0.2.1-py3-none-any.whl` | pass, on 3.12 / 3.13 / 3.14 / 3.15 |
+| sdist | `pip install dist/nesmdb-0.2.1.tar.gz` | pass (3.13), with full dependency resolution |
 | editable | `pip install -e '.[dev]'` | pass (3.12) |
 | extras | `pip install './nesmdb-py3[eval,dev]'` | pass (3.13) — resolves numpy 2.5.5, librosa 1.1.0, numba 0.68.1, pytest 9.2.0 |
 | build | `python -m build` | pass — produces both artifacts |

@@ -3,7 +3,10 @@
 **Baseline:** upstream `master` at
 [`7cef4858ddfc1cd986583e6083f138800cbcf0cd`](https://github.com/chrisdonahue/nesmdb/commit/7cef4858ddfc1cd986583e6083f138800cbcf0cd)
 ("Update README.md", 2024-12-22), version `0.1.8`.
-**This tree:** version `0.2.0`, branch `modernize/python3`.
+**This tree:** version `0.2.1`, branch `modernize/python3`.
+(`0.2.0` was the Linux-only revision; `0.2.1` adds the macOS
+qualification and the source-only retrieval fix. The library code under
+`nesmdb/` is unchanged between them.)
 
 **Scope.** Python 3 compatibility, dependency modernization, packaging,
 regression testing and documentation. The conversion algorithms, format
