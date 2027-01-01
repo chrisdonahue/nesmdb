@@ -5,7 +5,7 @@ executed on the machine described under [Test host](#test-host); claims that
 were *not* tested are marked as such and listed under
 [Untested](#untested-configurations).
 
-Suite: **595 pytest tests**, synthetic fixtures only. No NES-MDB corpus file
+Suite: **623 pytest tests**, synthetic fixtures only. No NES-MDB corpus file
 and no third-party musical recording is written to disk or used at any point.
 
 One precision, added after NESMDB-002: the *pinned VGMPlay source archive*
@@ -28,10 +28,10 @@ VGMPlay 0.40.8 renderer.
 
 | Python | Install | Import | `nesmdb_convert` | Tests | Native render | Notes |
 |---|---|---|---|---|---|---|
-| 3.12.16 | pass | pass | pass | **583 passed, 12 skipped** | pass | skips are librosa-only tests |
-| 3.13.18 | pass | pass | pass | **583 passed, 12 skipped** | pass | skips are librosa-only tests |
-| 3.14.8 | pass | pass | pass | **583 passed, 12 skipped** | pass | skips are librosa-only tests |
-| 3.15.2 | pass | pass | pass | **583 passed, 12 skipped** | pass | **not a declared target**; core works, librosa unavailable |
+| 3.12.16 | pass | pass | pass | **611 passed, 12 skipped** | pass | skips are librosa-only tests |
+| 3.13.18 | pass | pass | pass | **611 passed, 12 skipped** | pass | skips are librosa-only tests |
+| 3.14.8 | pass | pass | pass | **611 passed, 12 skipped** | pass | skips are librosa-only tests |
+| 3.15.2 | pass | pass | pass | **611 passed, 12 skipped** | pass | **not a declared target**; core works, librosa unavailable |
 | 3.11 and older | — | — | — | — | — | not supported (`python_requires = ">=3.12"`) |
 | 2.7 | — | — | — | — | — | support deliberately removed |
 
@@ -40,8 +40,8 @@ skipped:
 
 | Python | numpy | librosa | Tests |
 |---|---|---|---|
-| 3.13.18 | 2.4.6 | 1.1.0 | **595 passed, 0 skipped** |
-| 3.14.8 | 2.5.5 | 1.1.0 | **595 passed, 0 skipped** |
+| 3.13.18 | 2.4.6 | 1.1.0 | **623 passed, 0 skipped** |
+| 3.14.8 | 2.5.5 | 1.1.0 | **623 passed, 0 skipped** |
 
 Importing `nesmdb`, `nesmdb.vgm`, `nesmdb.score`, `nesmdb.serialize` and
 `nesmdb.renderer` under `-W error::DeprecationWarning -W error::SyntaxWarning`
@@ -72,7 +72,7 @@ Python 3.12.16, `pip install --no-deps` of the wheel on top of exact pins:
 | scipy | 1.11.4 | |
 | pretty_midi | 0.2.11 | |
 | tqdm | 4.67.1 | |
-| | | **583 passed, 12 skipped** |
+| | | **611 passed, 12 skipped** |
 
 This job exists so the bounds in `pyproject.toml` are tested rather than
 asserted. It is reproduced in CI as the `floor` job.
@@ -197,9 +197,28 @@ The default retrieval is a partial, sparse `git fetch` pinned to the
 immutable commit `7e5808f659bef284a10cdaf7c420282c342f428e` (the commit the
 `0.40.8` tag names; a tag is a mutable reference, a commit id is the
 content). `--filter=blob:none` defers blob transfer and the sparse-checkout
-excludes `/VGMPlay/XMasFiles/`, so those blobs are never requested. The
-script then *proves* it, under `GIT_NO_LAZY_FETCH=1` so that the check cannot
-itself trigger the fetch it is testing for:
+excludes `/VGMPlay/XMasFiles/`, so those blobs are never requested.
+
+Three safeguards make that enforceable rather than merely intended:
+
+1. **Fail before fetching.** `git` must be present and at least **2.22.0**,
+   checked before `git init`, so a missing or too-old git costs no network
+   traffic at all and cannot degrade into a full transfer. Below the floor the
+   build refuses and points at `--src-tree` / `--source`.
+2. **Verification that cannot lazy-fetch.** The check enumerates the local
+   object store (`cat-file --batch-all-objects`) and asserts the excluded ids
+   are *absent*. It never looks an excluded object up by name, which on a
+   partial clone would fetch the very bytes being tested for.
+   `GIT_NO_LAZY_FETCH=1` is also set, but only as a second line of defence —
+   it exists from git 2.36 and is silently ignored below that, so the
+   verification deliberately does not depend on it.
+3. **Sparse rules written before the fetch**, to `.git/info/sparse-checkout`
+   rather than via `git sparse-checkout set --no-cone`. The low-level
+   mechanism behaves identically and works on every git with partial clone,
+   whereas `--no-cone` needs 2.35 and would exclude Ubuntu 22.04 LTS
+   (git 2.34.1).
+
+The script then reports what it proved:
 
 ```
 Checked out immutable commit 7e5808f659bef284a10cdaf7c420282c342f428e
@@ -214,12 +233,17 @@ Never fetched 8 excluded object(s):
   46ca1b8e758b VGMPlay/XMasFiles/rudolph.dro
 ```
 
-`--tarball` remains available for offline and mirrored builds. A tarball is
-one opaque stream, so that path necessarily transfers the whole archive
-before anything can be excluded; the members are then dropped at extraction
-and never written to disk, and the path warns about the difference. This is
-stated rather than glossed: **only the default git path avoids fetching the
-bytes at all.**
+`--source PATH` builds from a release archive **you already hold**. The
+script has no archive download path at all — `urllib` is not imported and
+`VGMPLAY_URL` is retained for provenance only — because a tarball is one
+opaque stream whose recordings would have to be transferred before anything
+could exclude them. A `--source` that does not exist is refused with exit
+code 2. Members under `VGMPlay/XMasFiles/` are dropped at extraction and
+never written to disk, and the archive is checksum-verified.
+
+Stated plainly rather than glossed: **only the default git path avoids
+transferring the bytes at all.** The `--source` path avoids *writing* them,
+which is why it is restricted to archives already in the caller's possession.
 
 #### Renderer parity after the correction
 
@@ -233,7 +257,12 @@ All three byte-identical. Rendered output compared sample-for-sample across
 five fixtures (NTSC melody, simple melody, all-channel simplified, PAL,
 digital silence): `max|a-b| = 0.0` in every case.
 
-`tests/test_build_script.py::TestSourceOnlyRetrieval` (47 tests) covers
+`tests/test_build_script.py::TestRetrievalSafeguards` covers the version gate
+(including that the floor admits Ubuntu 22.04's git 2.34.1 and sits below the
+`GIT_NO_LAZY_FETCH` version), that the verification never pipes an object id
+to git, that the script contains no download path, and the ordering of
+sparse-rule setup relative to the fetch.
+`tests/test_build_script.py::TestSourceOnlyRetrieval` covers
 directory matching with and without an archive prefix, that it does not
 overreach, that every one of the eight assets is excluded, the sparse
 pattern set, that the pin is a commit id rather than a tag, the tarball

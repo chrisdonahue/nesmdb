@@ -12,6 +12,7 @@ installed wheel from outside a source checkout.
 import importlib.util
 import io
 import os
+import pathlib
 import shutil
 import subprocess
 
@@ -301,3 +302,123 @@ class TestSourceOnlyRetrieval:
                if m.isfile() and (build_script.is_excluded(m.name)
                                   or build_script.is_media(m.name))}
     assert found == self.BUNDLED
+
+
+class TestRetrievalSafeguards:
+  """The guard rails that make source-only retrieval enforceable.
+
+  These cover the version gate, the fetch-free verification primitive and
+  the refusal to download an archive -- i.e. the ways the exclusion could be
+  silently defeated.
+  """
+
+  @pytest.mark.parametrize('text, expected', [
+      ('git version 2.47.3', (2, 47, 3)),
+      ('git version 2.22.0', (2, 22, 0)),
+      ('git version 2.34.1', (2, 34, 1)),
+      ('git version 2.39.5 (Apple Git-154)', (2, 39, 5)),
+      ('git version 2.45.2.windows.1', (2, 45, 2)),
+      ('git version 2.30', (2, 30, 0)),
+      ('git version 2', (2, 0, 0)),
+  ])
+  def test_version_parsing(self, build_script, text, expected):
+    assert build_script.parse_git_version(text) == expected
+
+  @pytest.mark.parametrize('text', ['', 'not a version', 'git version x.y'])
+  def test_unparseable_version(self, build_script, text):
+    assert build_script.parse_git_version(text) is None
+
+  @pytest.mark.parametrize('version', [
+      (2, 21, 0), (2, 19, 1), (2, 0, 0), (1, 9, 5),
+  ])
+  def test_old_git_refuses_before_fetching(self, build_script, version):
+    with pytest.raises(build_script.UnsafeRetrieval) as excinfo:
+      build_script.require_safe_retrieval(version)
+    message = str(excinfo.value)
+    assert 'Refusing to fetch' in message
+    assert '--src-tree' in message            # the documented way out
+    assert build_script._vstr(build_script.MIN_GIT_VERSION) in message
+
+  def test_missing_git_refuses_before_fetching(self, build_script):
+    with pytest.raises(build_script.UnsafeRetrieval, match='git was not found'):
+      build_script.require_safe_retrieval(None)
+
+  @pytest.mark.parametrize('version', [
+      (2, 22, 0), (2, 34, 1), (2, 36, 0), (2, 47, 3), (3, 0, 0),
+  ])
+  def test_supported_git_is_accepted(self, build_script, version):
+    assert build_script.require_safe_retrieval(version) == version
+
+  def test_ubuntu_2204_git_is_supported(self, build_script):
+    """Ubuntu 22.04 LTS ships git 2.34.1; the floor must not exclude it.
+
+    This is why the sparse rules are written to .git/info/sparse-checkout
+    rather than via `git sparse-checkout set --no-cone`, which needs 2.35.
+    """
+    assert (2, 34, 1) >= build_script.MIN_GIT_VERSION
+
+  def test_minimum_is_below_the_no_lazy_fetch_version(self, build_script):
+    """The verification must not depend on GIT_NO_LAZY_FETCH (git >= 2.36).
+
+    If the floor were raised to 2.36 this test would be pointless; it exists
+    to record that the safe path works on older git too.
+    """
+    assert build_script.MIN_GIT_VERSION < build_script.GIT_NO_LAZY_FETCH_VERSION
+
+  def test_verification_never_asks_for_an_excluded_object(self, build_script):
+    """`cat-file --batch-all-objects` enumerates; it cannot lazily fetch.
+
+    A verification that looked an excluded object up by name would fetch the
+    very bytes it is asserting were never fetched, on any git that ignores
+    GIT_NO_LAZY_FETCH.
+    """
+    import inspect
+    src = inspect.getsource(build_script.local_object_ids)
+    assert '--batch-all-objects' in src
+    # No oid is ever piped in for lookup.
+    assert 'input=' not in src
+    assert 'input=' not in inspect.getsource(
+        build_script.assert_blobs_never_fetched)
+
+  def test_script_has_no_archive_download_path(self, build_script):
+    """The archive must come from the caller, never from the network."""
+    source = pathlib.Path(_SCRIPT).read_text()
+    assert 'urllib' not in source
+    assert not hasattr(build_script, 'download')
+
+  def test_recorded_url_is_provenance_only(self, build_script):
+    """VGMPLAY_URL is kept for the record but must not be fetched."""
+    assert build_script.VGMPLAY_URL.endswith('.tar.gz')
+    source = pathlib.Path(_SCRIPT).read_text()
+    assert 'urlopen' not in source
+    assert 'urlretrieve' not in source
+
+  def test_sparse_rules_are_written_before_any_fetch(self, build_script):
+    """Ordering is the whole safeguard: rules first, then fetch."""
+    import inspect
+    src = inspect.getsource(build_script.fetch_source_sparse)
+    # Compare executable lines only; the docstring mentions these names too.
+    body = '\n'.join(l for l in src.split('\n')
+                     if l.strip().startswith(('_git(', 'version =', 'with open',
+                                              'os.makedirs', 'f.write')))
+    assert body.index('version =') < body.index('core.sparseCheckout')
+    assert body.index('core.sparseCheckout') < body.index("'fetch'")
+    assert body.index('f.write') < body.index("'fetch'")
+
+  def test_leaked_blob_is_detected(self, build_script, tmp_path, monkeypatch):
+    """If an excluded blob did land locally, the assertion must fail."""
+    monkeypatch.setattr(build_script, 'excluded_blob_ids',
+                        lambda repo, paths=None: [('VGMPlay/XMasFiles/x.vgm',
+                                                   'dead' * 10)])
+    monkeypatch.setattr(build_script, 'local_object_ids',
+                        lambda repo: {'dead' * 10})
+    with pytest.raises(RuntimeError, match='were fetched after all'):
+      build_script.assert_blobs_never_fetched(str(tmp_path))
+
+  def test_empty_exclusion_listing_is_an_error(self, build_script, tmp_path,
+                                               monkeypatch):
+    """An empty listing means the pin or the exclusion list moved."""
+    monkeypatch.setattr(build_script, 'excluded_blob_ids',
+                        lambda repo, paths=None: [])
+    with pytest.raises(RuntimeError, match='found no entries'):
+      build_script.assert_blobs_never_fetched(str(tmp_path))

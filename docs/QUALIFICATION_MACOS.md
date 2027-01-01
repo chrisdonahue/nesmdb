@@ -152,6 +152,42 @@ Linux patch. It also checks the patched Makefile with GNU Make itself
 build. `tests/test_render_native.py::TestRenderingAccuracy` adds 27
 platform-independent checks for pitch, wait timing and channel isolation.
 
+## 4a. Retrieval change after this qualification (v0.2.1 contribution branch)
+
+The source-only retrieval correction landed **after** the macOS runs recorded
+here, so its macOS status must be stated separately.
+
+**Build inputs are unchanged.** The correction alters only how the VGMPlay
+source is *obtained*. `prepare_source` and `build` — every patch, the C
+standard, the `USE_LIBAO` and `VGMEnd` edits, the OSS shim — are untouched,
+and the pinned revision is the same content. On Linux the resulting binary is
+byte-identical across all three retrieval paths
+(`0c48aa369de75b43266626bff9b8ee79108765a4314202cce3cdff2c986fcdc2`) and
+renders bit-identical audio, so the compiled artefact does not depend on the
+retrieval method.
+
+**What could still differ on macOS**, and has *not* been re-verified here:
+
+* Apple Git's version on the target machine must meet the 2.22.0 floor.
+  macOS 26 ships Apple Git 2.39, which does; older systems may not, and would
+  be refused before fetching rather than degrading.
+* Sparse-checkout pattern matching on a **case-insensitive APFS** volume,
+  where git sets `core.ignorecase`. This was not exercised.
+
+**Why a silent failure is not possible.** If the sparse rules failed to apply
+for any reason, the excluded blobs would be fetched and checked out, and
+`assert_blobs_never_fetched` and `assert_no_media` both abort the build.
+`tests/test_build_script.py::TestRetrievalSafeguards::test_leaked_blob_is_detected`
+covers that path with fakes rather than a live fetch, so the guarantee is
+tested without transferring the recordings. A macOS case-handling problem
+would therefore surface as a failed build, never as a quietly wrong result.
+
+**Outstanding:** a targeted macOS re-run of
+`python scripts/build_vgm2wav.py` plus `pytest tests/test_render_native.py`
+on Apple silicon, to confirm the retrieval path and renderer parity there.
+One command, no matrix re-run. Not done; no macOS hardware was available to
+this work.
+
 ## 5. Limitations and untested configurations
 
 * **Truncated VGM crashes VGMPlay 0.40.8** (SIGSEGV). It is caught and raised

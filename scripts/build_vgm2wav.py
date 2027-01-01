@@ -56,13 +56,22 @@ fetched. VGMPlay 0.40.8 carries a directory of sample music,
 The default retrieval is a partial, sparse git fetch pinned to an immutable
 commit: ``--filter=blob:none`` defers blob transfer, and a sparse-checkout
 that excludes ``/VGMPlay/XMasFiles/`` means those blobs are never requested.
-Verified with ``GIT_NO_LAZY_FETCH=1 git cat-file --batch-check``: every one
-of the eight objects reports ``missing`` after a successful build.
+Verified by enumerating the local object store: none of the eight object ids
+is present after a successful build.
 
-``--tarball`` selects the release archive instead. A tarball is one opaque
-stream, so that path necessarily transfers the whole thing; the members are
-then excluded at extraction and never written to disk. It is offered for
-offline and mirrored builds and warns about the difference.
+``--source PATH`` builds from a release archive you already hold. The script
+never downloads an archive: a tarball is one opaque stream, so fetching one
+would transfer the bundled recordings before anything could be excluded.
+Members under ``VGMPlay/XMasFiles/`` are dropped at extraction and never
+written to disk, and the archive is checksum-verified.
+
+Safety is enforced before any network access. ``git`` must be present and at
+least 2.22.0; below that, partial clone is unavailable and the build
+refuses to fetch rather than degrading to a full transfer. The verification
+that the excluded blobs were never fetched works by *enumerating the local
+object store* and asserting the excluded ids are absent -- it never asks git
+for an excluded object, which on a partial clone would fetch it. That holds
+even on git versions that silently ignore ``GIT_NO_LAZY_FETCH``.
 
 Exit status is 0 on success. The resulting path is printed on stdout so it
 can be fed straight to ``$NESMDB_VGM2WAV``.
@@ -77,7 +86,6 @@ import subprocess
 import sys
 import tarfile
 import tempfile
-import urllib.request
 
 # --- pinned native source --------------------------------------------------
 
@@ -85,10 +93,11 @@ VGMPLAY_VERSION = '0.40.8'
 #: The repository was renamed to `vgmplay-legacy` after 0.40.8; the original
 #: `vgmrips/vgmplay` URL still resolves, but the extracted directory carries
 #: the new name.
+#: Recorded for provenance only. This script never fetches it -- see --source.
 VGMPLAY_URL = (
     'https://github.com/vgmrips/vgmplay-legacy/archive/refs/tags/{}.tar.gz'
     .format(VGMPLAY_VERSION))
-#: SHA-256 of the pinned tarball, verified whenever --tarball is used.
+#: SHA-256 of the pinned tarball, verified whenever --source is used.
 #: GitHub generates release tarballs on demand, so this can in principle drift;
 #: the git pin below is content-addressed and cannot.
 VGMPLAY_SHA256 = (
@@ -96,6 +105,16 @@ VGMPLAY_SHA256 = (
 VGMPLAY_SUBDIR = os.path.join(
     'vgmplay-legacy-{}'.format(VGMPLAY_VERSION), 'VGMPlay')
 VGMPLAY_GIT_URL = 'https://github.com/vgmrips/vgmplay-legacy.git'
+#: Oldest git that can perform the retrieval *safely*. The binding feature is
+#: partial clone (``--filter=blob:none``), usable from 2.19 and dependable
+#: from 2.22. The sparse rules are written to ``.git/info/sparse-checkout``
+#: directly rather than via ``git sparse-checkout set --no-cone``, which would
+#: otherwise raise the floor to 2.35 and exclude Ubuntu 22.04 LTS (git 2.34).
+#: Checked *before* any network access; below it the build refuses to fetch.
+MIN_GIT_VERSION = (2, 22, 0)
+#: ``GIT_NO_LAZY_FETCH`` exists from 2.36. It is belt to the braces of the
+#: fetch-free verification, never the verification itself.
+GIT_NO_LAZY_FETCH_VERSION = (2, 36, 0)
 #: Immutable pin for the default retrieval path. This is the commit the
 #: ``0.40.8`` tag points at, recorded as a SHA because a tag is a mutable
 #: reference while a commit id is the content. Verified after fetching.
@@ -197,6 +216,78 @@ def log(msg):
   print(msg, file=sys.stderr)
 
 
+class UnsafeRetrieval(RuntimeError):
+  """Raised before any network access when safe retrieval is not possible."""
+
+
+def git_version():
+  """Return the local git version as a tuple, or None if git is unusable."""
+  exe = shutil.which('git')
+  if exe is None:
+    return None
+  try:
+    out = subprocess.run([exe, 'version'], stdout=subprocess.PIPE,
+                         stderr=subprocess.DEVNULL, text=True,
+                         check=True).stdout
+  except (OSError, subprocess.CalledProcessError):
+    return None
+  return parse_git_version(out)
+
+
+def parse_git_version(text):
+  """Parse ``git version 2.47.3`` (and vendor suffixes) into a tuple."""
+  for token in text.split():
+    if token and token[0].isdigit():
+      parts = []
+      for chunk in token.split('.'):
+        digits = ''
+        for ch in chunk:
+          if not ch.isdigit():
+            break
+          digits += ch
+        if not digits:
+          break
+        parts.append(int(digits))
+      if parts:
+        while len(parts) < 3:
+          parts.append(0)
+        return tuple(parts[:3])
+  return None
+
+
+#: Sentinel distinguishing "detect the version" from "git is absent".
+_DETECT = object()
+
+
+def require_safe_retrieval(version=_DETECT):
+  """Refuse to fetch unless git can exclude the assets before transfer.
+
+  Called before ``git init``, so a too-old or missing git costs no network
+  traffic at all -- in particular, none of the excluded objects can be
+  fetched by a degraded code path.
+  """
+  if version is _DETECT:
+    version = git_version()
+  if version is None:
+    raise UnsafeRetrieval(
+        'git was not found, so the source cannot be retrieved without '
+        'fetching the bundled sample recordings. Install git >= {}, or supply '
+        'the source yourself with --src-tree PATH (or --source PATH for an '
+        'archive you already hold).'.format(_vstr(MIN_GIT_VERSION)))
+  if version < MIN_GIT_VERSION:
+    raise UnsafeRetrieval(
+        'git {} cannot fetch with --filter=blob:none, so the bundled sample '
+        'recordings could not be excluded before transfer. Refusing to fetch. '
+        'Install git >= {}, or supply the source yourself with --src-tree '
+        'PATH (or --source PATH for an archive you already hold).'.format(
+            _vstr(version), _vstr(MIN_GIT_VERSION)))
+  return version
+
+
+def _vstr(version):
+  return '.'.join(str(n) for n in version)
+
+
 def _git(repo, *args, **kwargs):
   """Run git in ``repo``.
 
@@ -209,6 +300,8 @@ def _git(repo, *args, **kwargs):
   """
   env = dict(os.environ)
   if kwargs.pop('no_lazy_fetch', False):
+    # Only meaningful from git 2.36; on older git it is silently ignored,
+    # which is exactly why it is not relied upon as the verification.
     env['GIT_NO_LAZY_FETCH'] = '1'
   env.setdefault('GIT_TERMINAL_PROMPT', '0')
   return subprocess.run(['git', '-C', repo] + list(args), env=env,
@@ -224,12 +317,24 @@ def fetch_source_sparse(dest, commit=VGMPLAY_GIT_COMMIT,
   sparse-checkout that excludes EXCLUDED_DIRS means the deferred blobs under
   those directories are never requested. Returns the repository root.
   """
+  version = require_safe_retrieval()
   os.makedirs(dest, exist_ok=True)
   _git(dest, 'init', '--quiet')
   _git(dest, 'remote', 'add', 'origin', url)
-  # Set the sparse rules *before* any checkout, so the excluded paths are
-  # never materialised and their blobs never demanded.
-  _git(dest, 'sparse-checkout', 'set', '--no-cone', *sparse_patterns())
+  # Set the sparse rules *before* any fetch or checkout, so the excluded
+  # paths are never materialised and their blobs never demanded.
+  #
+  # Written to .git/info/sparse-checkout rather than via
+  # `git sparse-checkout set --no-cone`: the low-level mechanism behaves
+  # identically and works on every git that supports partial clone, whereas
+  # --no-cone needs 2.35 and would exclude Ubuntu 22.04 LTS.
+  _git(dest, 'config', 'core.sparseCheckout', 'true')
+  info_dir = os.path.join(dest, '.git', 'info')
+  os.makedirs(info_dir, exist_ok=True)
+  with open(os.path.join(info_dir, 'sparse-checkout'), 'w') as f:
+    f.write('\n'.join(sparse_patterns()) + '\n')
+  log('git {} (>= {} required for safe retrieval)'.format(
+      _vstr(version), _vstr(MIN_GIT_VERSION)))
   log('Fetching {} at {} (blob:none, sparse)'.format(url, commit[:12]))
   _git(dest, 'fetch', '--quiet', '--depth', '1', '--filter=blob:none',
        'origin', commit)
@@ -245,12 +350,27 @@ def fetch_source_sparse(dest, commit=VGMPLAY_GIT_COMMIT,
   return dest
 
 
-def assert_blobs_never_fetched(repo, paths=EXCLUDED_DIRS):
-  """Assert the excluded directories' blobs are absent from the object store.
+def local_object_ids(repo):
+  """Every object id present in the local store. Cannot trigger a fetch.
 
-  This is the positive proof that the exclusion happened before transfer
-  rather than after: every object under ``paths`` must report ``missing``.
-  Returns the list of (path, oid) pairs confirmed absent.
+  ``--batch-all-objects`` enumerates the object database; it never looks up
+  a specific object by name, so there is nothing for git to lazily backfill
+  from the promisor remote. This is what makes the verification below safe
+  on *any* supported git, including versions that ignore
+  ``GIT_NO_LAZY_FETCH``.
+  """
+  out = _git(repo, 'cat-file', '--batch-all-objects',
+             '--batch-check=%(objectname)',
+             no_lazy_fetch=True, stdout=subprocess.PIPE,
+             stderr=subprocess.DEVNULL).stdout
+  return {line.strip() for line in out.split('\n') if line.strip()}
+
+
+def excluded_blob_ids(repo, paths=EXCLUDED_DIRS):
+  """``[(path, oid)]`` for every blob under ``paths`` at the pinned revision.
+
+  Reads tree objects only, which were fetched with the commit, so this does
+  not touch the excluded blobs themselves.
   """
   listing = _git(repo, 'ls-tree', '-r', 'HEAD', '--', *paths,
                  no_lazy_fetch=True,
@@ -263,28 +383,30 @@ def assert_blobs_never_fetched(repo, paths=EXCLUDED_DIRS):
     fields = meta.split()
     if len(fields) >= 3 and fields[1] == 'blob':
       entries.append((path, fields[2]))
+  return entries
+
+
+def assert_blobs_never_fetched(repo, paths=EXCLUDED_DIRS):
+  """Assert the excluded directories' blobs are absent from the object store.
+
+  This is the positive proof that the exclusion happened before transfer
+  rather than after. It is performed by *enumerating what is present* and
+  asserting the excluded ids are not among them -- never by asking git for
+  an excluded object, which on a partial clone would fetch it. Returns the
+  list of ``(path, oid)`` pairs confirmed absent.
+  """
+  entries = excluded_blob_ids(repo, paths)
   if not entries:
     raise RuntimeError(
         'Expected {} to exist at the pinned revision but found no entries; '
         'the pin or the exclusion list is wrong'.format(', '.join(paths)))
 
-  check = _git(repo, 'cat-file', '--batch-check', check=False,
-               no_lazy_fetch=True,
-               input='\n'.join(oid for _, oid in entries) + '\n',
-               stdout=subprocess.PIPE).stdout.split('\n')
-  present = [entries[i][0] for i, line in enumerate(check)
-             if i < len(entries) and 'missing' not in line]
-  if present:
+  present_locally = local_object_ids(repo)
+  leaked = sorted(path for path, oid in entries if oid in present_locally)
+  if leaked:
     raise RuntimeError(
-        'Excluded blobs were fetched after all: {}'.format(
-            ', '.join(sorted(present))))
+        'Excluded blobs were fetched after all: {}'.format(', '.join(leaked)))
   return entries
-
-
-def download(url, dest):
-  log('Downloading {}'.format(url))
-  with urllib.request.urlopen(url) as response, open(dest, 'wb') as f:
-    shutil.copyfileobj(response, f)
 
 
 def sha256(path):
@@ -425,14 +547,13 @@ def main(argv=None):
       '--out-dir', default=os.path.join('build', 'renderer'),
       help='directory to copy the built vgm2wav into (default: %(default)s)')
   parser.add_argument(
-      '--tarball', action='store_true',
-      help='retrieve the release tarball instead of a sparse git fetch. A '
-           'tarball is one opaque stream, so this transfers the bundled '
-           'sample music before it can be excluded; the members are dropped '
-           'at extraction and never written to disk')
-  parser.add_argument(
-      '--source', default=None,
-      help='use an already-downloaded VGMPlay tarball (implies --tarball)')
+      '--source', default=None, metavar='PATH',
+      help='build from a VGMPlay release archive you already hold locally. '
+           'The archive is never downloaded by this script: a tarball is one '
+           'opaque stream, so fetching it would transfer the bundled sample '
+           'recordings before they could be excluded. Members under '
+           'VGMPlay/XMasFiles/ are dropped at extraction and never written '
+           'to disk. Checksum-verified unless --skip-hash-check')
   parser.add_argument(
       '--src-tree', default=None,
       help='build an already-extracted VGMPlay/ directory and skip download')
@@ -459,7 +580,7 @@ def main(argv=None):
 
   os.makedirs(args.out_dir, exist_ok=True)
 
-  use_tarball = args.tarball or bool(args.source)
+  use_tarball = bool(args.source)
   retrieval_root = None
 
   with tempfile.TemporaryDirectory(prefix='nesmdb-vgmplay-') as tmp:
@@ -480,14 +601,15 @@ def main(argv=None):
       if not os.path.isdir(src_dir):
         raise RuntimeError('Could not find VGMPlay/ at the pinned revision')
     else:
-      log('WARNING: --tarball transfers the complete archive, including '
-          '{} bundled sample recordings, before they can be excluded. The '
-          'default sparse git path never fetches them.'.format(
-              len(EXCLUDED_DIRS) and 8))
       tarball = args.source
-      if tarball is None:
-        tarball = os.path.join(tmp, 'vgmplay-{}.tar.gz'.format(VGMPLAY_VERSION))
-        download(VGMPLAY_URL, tarball)
+      if not os.path.isfile(tarball):
+        raise UnsafeRetrieval(
+            '--source {!r} does not exist. This script never downloads the '
+            'archive: supply one you already hold, or omit --source to use '
+            'the default sparse git fetch, which excludes the bundled sample '
+            'recordings before transfer.'.format(tarball))
+      log('Using local archive {} (not downloaded by this script)'.format(
+          tarball))
       if not args.skip_hash_check:
         digest = sha256(tarball)
         if digest != VGMPLAY_SHA256:
@@ -536,4 +658,9 @@ def main(argv=None):
 
 
 if __name__ == '__main__':
-  sys.exit(main())
+  try:
+    sys.exit(main())
+  except UnsafeRetrieval as e:
+    # A refusal, not a crash: print the guidance, not a traceback.
+    log('error: {}'.format(e))
+    sys.exit(2)

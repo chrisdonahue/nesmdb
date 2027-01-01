@@ -186,6 +186,12 @@ Supported Python versions: **3.12, 3.13 and 3.14**. Python 3.15 works for
 everything except `nesmdb.cycle.vgm_dist`, whose optional librosa dependency
 has no 3.15 support yet. Python 2 is no longer supported.
 
+Qualified platforms: **Linux** (primary) and **macOS on Apple silicon**.
+Windows is **known failing in CI and not qualified** — the failure is in the
+test harness rather than the library, but that has not been confirmed, so no
+Windows claim is made either way. Details and the full matrix are in
+[docs/QUALIFICATION.md](docs/QUALIFICATION.md).
+
 ### Installation
 
 ```sh
@@ -226,10 +232,10 @@ tag names — as a partial, sparse checkout, and verifies the fetched HEAD
 against that pin. It never clones an unpinned branch. The sparse rules
 exclude `VGMPlay/XMasFiles/`, eight bundled sample recordings that are not
 needed to build anything, so their bytes are never fetched at all. Pass
-`--tarball` for an offline or mirrored build from the release archive
-instead; that path transfers the whole archive and excludes the recordings at
-extraction. Portability patches and the full rationale are in
-[docs/MIGRATION.md](docs/MIGRATION.md).
+`--source PATH` to build from a release archive you already hold; the script
+never downloads one. Building needs git 2.22 or newer, and refuses to fetch
+below that rather than falling back to a full transfer. Portability patches
+and the full rationale are in [docs/MIGRATION.md](docs/MIGRATION.md).
 
 `nesmdb` locates the renderer in this order, first hit wins:
 

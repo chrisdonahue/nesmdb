@@ -433,13 +433,14 @@ a mismatch aborts.
 The same mechanism enforces source-only retrieval. `--filter=blob:none`
 defers blob transfer and a sparse-checkout excludes `/VGMPlay/XMasFiles/`,
 the directory of eight bundled sample recordings, so their bytes are never
-requested — proven afterwards under `GIT_NO_LAZY_FETCH=1`. See
+requested. The build refuses to fetch at all unless git is at least 2.22.0,
+and proves the exclusion by enumerating the local object store rather than by
+asking git for an excluded object. See
 [`QUALIFICATION.md`](QUALIFICATION.md) §4.
 
-`--tarball` (and `--source`) fetch the release archive instead, verified
-against SHA-256 `769a8d50…b552e`; because a tarball is one opaque stream that
-path transfers the recordings before they can be excluded, then drops them at
-extraction. `--src-tree` accepts an already-obtained tree for offline or
+`--source PATH` builds from a release archive the caller already holds,
+verified against SHA-256 `769a8d50…b552e`; the script has no download path for
+archives. `--src-tree` accepts an already-obtained tree for offline or
 air-gapped builds. An unpinned clone of the default branch — PR #14's
 approach — is never used.
 
@@ -476,7 +477,7 @@ subprocess with an empty `$PATH` and no environment variables.
 ## 7. Testing
 
 `nose` is gone (it does not run on Python 3.10+). The suite is pytest,
-**595 tests**, and is self-contained: `tests/synth.py` assembles VGM 1.61
+**623 tests**, and is self-contained: `tests/synth.py` assembles VGM 1.61
 files from the file-format specification and the APU register map,
 independently of `nesmdb`, so a bug in the library cannot be masked by the
 fixture. No corpus download and no bundled music is required.
@@ -584,8 +585,12 @@ Introduced by this port:
   untrusted input, use the `.txt` representation instead.
 * **The renderer is not built or shipped for you.** This is the intended
   trade for installability; `scripts/build_vgm2wav.py` is one command.
-* **No Windows build of the renderer is provided or tested.** See
-  [`QUALIFICATION.md`](QUALIFICATION.md).
+* **Windows is not qualified, and its CI jobs fail.** Both `windows-latest`
+  jobs exit 1, on v0.2.1 and on v0.2.0 before it. Remediation is deferred by
+  decision; the jobs are informational and cannot gate a release. No Windows
+  build of the renderer is provided or tested either. The suspected causes
+  are test-harness assumptions, not library defects, but that is unconfirmed.
+  See [`QUALIFICATION.md`](QUALIFICATION.md) §8.
 
 ---
 

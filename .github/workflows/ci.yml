@@ -34,6 +34,27 @@ jobs:
         python: ['3.12', '3.13', '3.14']
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Blobless checkout of this repository. It contains no
+          # musical assets, and the assertion step below keeps it that
+          # way; the renderer's own source is fetched separately, with
+          # VGMPlay/XMasFiles/ excluded before transfer.
+          filter: blob:none
+      - name: Assert the checkout carries no musical assets
+        shell: bash
+        run: |
+          found=$(find . -path ./.git -prune -o -type f \
+            \( -iname '*.vgm' -o -iname '*.vgz' -o -iname '*.mp3' \
+               -o -iname '*.wav' -o -iname '*.mid' -o -iname '*.midi' \
+               -o -iname '*.ogg' -o -iname '*.flac' -o -iname '*.dro' \
+               -o -iname '*.cmf' \) -print)
+          if [ -n "$found" ]; then
+            echo "musical assets present in the checkout:" >&2
+            echo "$found" >&2
+            exit 1
+          fi
+          echo "checkout contains no musical assets"
+
 
       - uses: actions/setup-python@v5
         with:
@@ -93,6 +114,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Blobless checkout of this repository. It contains no
+          # musical assets, and the assertion step below keeps it that
+          # way; the renderer's own source is fetched separately, with
+          # VGMPlay/XMasFiles/ excluded before transfer.
+          filter: blob:none
+      - name: Assert the checkout carries no musical assets
+        shell: bash
+        run: |
+          found=$(find . -path ./.git -prune -o -type f \
+            \( -iname '*.vgm' -o -iname '*.vgz' -o -iname '*.mp3' \
+               -o -iname '*.wav' -o -iname '*.mid' -o -iname '*.midi' \
+               -o -iname '*.ogg' -o -iname '*.flac' -o -iname '*.dro' \
+               -o -iname '*.cmf' \) -print)
+          if [ -n "$found" ]; then
+            echo "musical assets present in the checkout:" >&2
+            echo "$found" >&2
+            exit 1
+          fi
+          echo "checkout contains no musical assets"
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -123,6 +165,27 @@ jobs:
         python: ['3.12', '3.14']
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Blobless checkout of this repository. It contains no
+          # musical assets, and the assertion step below keeps it that
+          # way; the renderer's own source is fetched separately, with
+          # VGMPlay/XMasFiles/ excluded before transfer.
+          filter: blob:none
+      - name: Assert the checkout carries no musical assets
+        shell: bash
+        run: |
+          found=$(find . -path ./.git -prune -o -type f \
+            \( -iname '*.vgm' -o -iname '*.vgz' -o -iname '*.mp3' \
+               -o -iname '*.wav' -o -iname '*.mid' -o -iname '*.midi' \
+               -o -iname '*.ogg' -o -iname '*.flac' -o -iname '*.dro' \
+               -o -iname '*.cmf' \) -print)
+          if [ -n "$found" ]; then
+            echo "musical assets present in the checkout:" >&2
+            echo "$found" >&2
+            exit 1
+          fi
+          echo "checkout contains no musical assets"
+
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
@@ -147,6 +210,27 @@ jobs:
     continue-on-error: true   # informational: see docs/QUALIFICATION.md
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Blobless checkout of this repository. It contains no
+          # musical assets, and the assertion step below keeps it that
+          # way; the renderer's own source is fetched separately, with
+          # VGMPlay/XMasFiles/ excluded before transfer.
+          filter: blob:none
+      - name: Assert the checkout carries no musical assets
+        shell: bash
+        run: |
+          found=$(find . -path ./.git -prune -o -type f \
+            \( -iname '*.vgm' -o -iname '*.vgz' -o -iname '*.mp3' \
+               -o -iname '*.wav' -o -iname '*.mid' -o -iname '*.midi' \
+               -o -iname '*.ogg' -o -iname '*.flac' -o -iname '*.dro' \
+               -o -iname '*.cmf' \) -print)
+          if [ -n "$found" ]; then
+            echo "musical assets present in the checkout:" >&2
+            echo "$found" >&2
+            exit 1
+          fi
+          echo "checkout contains no musical assets"
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -168,6 +252,27 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Blobless checkout of this repository. It contains no
+          # musical assets, and the assertion step below keeps it that
+          # way; the renderer's own source is fetched separately, with
+          # VGMPlay/XMasFiles/ excluded before transfer.
+          filter: blob:none
+      - name: Assert the checkout carries no musical assets
+        shell: bash
+        run: |
+          found=$(find . -path ./.git -prune -o -type f \
+            \( -iname '*.vgm' -o -iname '*.vgz' -o -iname '*.mp3' \
+               -o -iname '*.wav' -o -iname '*.mid' -o -iname '*.midi' \
+               -o -iname '*.ogg' -o -iname '*.flac' -o -iname '*.dro' \
+               -o -iname '*.cmf' \) -print)
+          if [ -n "$found" ]; then
+            echo "musical assets present in the checkout:" >&2
+            echo "$found" >&2
+            exit 1
+          fi
+          echo "checkout contains no musical assets"
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
