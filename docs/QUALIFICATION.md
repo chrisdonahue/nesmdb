@@ -335,6 +335,12 @@ Wheel contents were asserted to contain no `tests/`, no `.vgm`, `.mp3`,
 | `nesmdb-0.2.1-py3-none-any.whl` (at the `v0.2.1` tag) | `3f60ee292c7075c365ea1b9209a3c30f8059242317a3055db4d20c0a6224274d` |
 | `vgm2wav` (VGMPlay 0.40.8, GCC 7.3.1, `-std=gnu11`) | `0c48aa369de75b43266626bff9b8ee79108765a4314202cce3cdff2c986fcdc2` |
 
+Each wheel hash is labelled with the revision it was built from, because
+`README.md` is embedded in wheel metadata: any documentation-only commit that
+touches the README changes the wheel hash while leaving the `nesmdb/` payload
+untouched. For a given revision the hash is reproducible (below); across
+revisions it is not expected to be stable.
+
 Reproducibility, stated exactly:
 
 The wheels differ only because `README.md` is embedded in wheel metadata and
