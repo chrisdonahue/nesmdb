@@ -10,6 +10,7 @@ installed wheel from outside a source checkout.
 """
 
 import importlib.util
+import io
 import os
 import shutil
 import subprocess
@@ -164,3 +165,97 @@ class TestOtherPlatformsUnchanged:
     assert 'int clock_gettime(' in _read(src_tree / 'VGMPlay.c')
     assert not os.path.exists(src_tree / build_script.MACOS_OSS_SHIM_NAME)
     assert '\nextern bool VGMEnd;\n' in _read(src_tree / 'VGMPlay_AddFmts.c')
+
+
+class TestSourceOnlyRetrieval:
+  """No third-party musical recording may be written to disk.
+
+  VGMPlay 0.40.8 bundles two sample recordings under ``VGMPlay/XMasFiles/``.
+  Neither is needed to compile ``vgm2wav``.
+  """
+
+  #: Exactly what the pinned 0.40.8 tarball carries, by name and size.
+  BUNDLED = {
+      'VGMPlay/XMasFiles/lemmings_012_tim7.vgm': 13638,
+      'VGMPlay/XMasFiles/SWJ-SQRC01_1C_trimmed_optimized.vgz': 6408,
+  }
+
+  @pytest.mark.parametrize('name', [
+      'song.vgm', 'song.vgz', 'a.MP3', 'b.Wav', 'c.mid', 'd.midi',
+      'e.ogg', 'f.flac', 'list.m3u', 'list.m3u8',
+      'XMasFiles/lemmings_012_tim7.vgm',
+      'XMasFiles/SWJ-SQRC01_1C_trimmed_optimized.vgz',
+  ])
+  def test_media_is_recognized(self, build_script, name):
+    assert build_script.is_media(name)
+
+  @pytest.mark.parametrize('name', [
+      'Makefile', 'VGMPlay.c', 'Stream.c', 'VGMPlay.h', 'vgm2wav.c',
+      'chips/nes_apu.c', 'README.md', 'notvgm', 'vgm', 'x.vgmc',
+  ])
+  def test_source_is_not_treated_as_media(self, build_script, name):
+    assert not build_script.is_media(name)
+
+  def _archive(self, tmp_path, names):
+    import tarfile
+    path = tmp_path / 'src.tar.gz'
+    with tarfile.open(path, 'w:gz') as tf:
+      for name in names:
+        member = tarfile.TarInfo(name)
+        member.size = 4
+        tf.addfile(member, io.BytesIO(b'xxxx'))
+    return path
+
+  def test_extraction_filter_drops_media_and_keeps_source(self, build_script,
+                                                          tmp_path):
+    import tarfile
+    names = ['VGMPlay/Makefile', 'VGMPlay/VGMPlay.c',
+             'VGMPlay/chips/nes_apu.c'] + list(self.BUNDLED)
+    archive = self._archive(tmp_path, names)
+    out = tmp_path / 'out'
+    with tarfile.open(archive, 'r:gz') as tf:
+      tf.extractall(out, filter=build_script._source_only_filter)
+    extracted = sorted(
+        os.path.relpath(os.path.join(d, f), out).replace(os.sep, '/')
+        for d, _, fs in os.walk(out) for f in fs)
+    assert extracted == ['VGMPlay/Makefile', 'VGMPlay/VGMPlay.c',
+                         'VGMPlay/chips/nes_apu.c']
+    build_script.assert_no_media(str(out))
+
+  def test_extraction_filter_still_refuses_path_traversal(self, build_script,
+                                                          tmp_path):
+    import tarfile
+    archive = self._archive(tmp_path, ['../escape.c'])
+    with tarfile.open(archive, 'r:gz') as tf:
+      with pytest.raises(tarfile.OutsideDestinationError):
+        tf.extractall(tmp_path / 'out',
+                      filter=build_script._source_only_filter)
+
+  def test_strip_media_removes_media_from_a_clone(self, build_script,
+                                                  tmp_path):
+    root = tmp_path / 'clone'
+    (root / 'VGMPlay' / 'XMasFiles').mkdir(parents=True)
+    (root / 'VGMPlay' / 'Makefile').write_text('all:\n')
+    for name in self.BUNDLED:
+      (root / name).write_bytes(b'\x00' * 8)
+    removed = build_script.strip_media(str(root))
+    assert removed == sorted(n.replace('/', os.sep) for n in self.BUNDLED)
+    assert (root / 'VGMPlay' / 'Makefile').exists()
+    build_script.assert_no_media(str(root))
+
+  def test_assert_no_media_reports_a_violation(self, build_script, tmp_path):
+    (tmp_path / 'leaked.vgm').write_bytes(b'Vgm ')
+    with pytest.raises(RuntimeError, match='Source-only retrieval violated'):
+      build_script.assert_no_media(str(tmp_path))
+
+  @pytest.mark.skipif(
+      not os.environ.get('NESMDB_VGMPLAY_TARBALL'),
+      reason='set $NESMDB_VGMPLAY_TARBALL to check the real pinned archive')
+  def test_real_tarball_contains_exactly_the_known_recordings(self,
+                                                              build_script):
+    """Guards against the pin acquiring new musical material unnoticed."""
+    import tarfile
+    with tarfile.open(os.environ['NESMDB_VGMPLAY_TARBALL'], 'r:gz') as tf:
+      media = {m.name.split('/', 1)[1]: m.size
+               for m in tf.getmembers() if build_script.is_media(m.name)}
+    assert media == self.BUNDLED

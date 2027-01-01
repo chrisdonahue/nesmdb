@@ -6,7 +6,14 @@ were *not* tested are marked as such and listed under
 [Untested](#untested-configurations).
 
 Suite: **511 pytest tests**, synthetic fixtures only. No NES-MDB corpus file
-and no third-party musical recording was downloaded or used at any point.
+and no third-party musical recording is written to disk or used at any point.
+
+One precision, added after NESMDB-002: the *pinned VGMPlay source archive*
+contains two sample recordings (`VGMPlay/XMasFiles/lemmings_012_tim7.vgm`,
+`SWJ-SQRC01_1C_trimmed_optimized.vgz`). They travel inside the archive, which
+is checksum-verified as a whole, but `scripts/build_vgm2wav.py` drops them
+during extraction, so they never reach the filesystem and the build asserts
+as much afterwards. See §4.
 62 of those tests compare the rewritten VGM writers byte for byte against a
 literal transcription of the Python 2 algorithm, so "output unchanged" is
 measured rather than assumed.
@@ -127,11 +134,12 @@ upper bound is declared. If you hit this, use `--prerelease disallow` or pin
 | macOS | **qualified** (NESMDB-002) | **qualified** (NESMDB-002), after a build-script fix | macOS 26.7.4, Apple M3 Pro, Apple clang 21; see [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md). The PR #11 patches alone did **not** build |
 | Windows | *not tested here* | **not supported** | CI job defined (`other-platforms`) for the Python package. Windows portability was *addressed* (temporary-file handling, `shutil.which`, argument-list subprocess calls) but not executed |
 
-Linux is the primary qualification platform, as required. The macOS and
-Windows CI jobs are written and syntactically valid but have never run,
-because this work had no access to those runners; treat their status as
-*expected to pass*, not *qualified*. The `renderer-macos` job is marked
-`continue-on-error` for exactly that reason.
+Linux is the primary qualification platform, as required.
+
+**CI has since run, and it changes this picture — see §8.** The Windows jobs
+executed and **failed**; the macOS jobs were never assigned a runner. macOS is
+qualified by the NESMDB-002 work on real hardware, not by CI. Windows is
+*known failing*, not merely untested.
 
 **Python compatibility and renderer availability are independent.** A
 missing or unbuildable renderer affects only `vgm_to_wav` and
@@ -162,6 +170,28 @@ So the original renderer version **can** still be built reproducibly, with
 two documented one-line patches and a pinned C standard. No replacement
 renderer was introduced, and therefore none needed separate acoustic
 qualification.
+
+### Source-only retrieval
+
+The pinned archive carries two sample recordings that are not needed to
+compile anything:
+
+| Member | Size |
+|---|---|
+| `VGMPlay/XMasFiles/lemmings_012_tim7.vgm` | 13638 bytes |
+| `VGMPlay/XMasFiles/SWJ-SQRC01_1C_trimmed_optimized.vgz` | 6408 bytes |
+
+`scripts/build_vgm2wav.py` drops them in its `tarfile` extraction filter (and
+deletes them after a `--git-rev` clone), then asserts that no musical
+material reached the source tree. Verified: the build logs
+`Skipped bundled musical material: ...` naming both, and the resulting binary
+is **byte-identical** (`sha256 0c48aa36…`) to one built before the exclusion
+was added, rendering bit-identical audio — so the renderer is unaffected.
+
+`tests/test_build_script.py::TestSourceOnlyRetrieval` covers the filter, the
+clone path, the failure assertion, and — when `$NESMDB_VGMPLAY_TARBALL`
+points at the real archive — that it contains exactly these two files and no
+others, so a future pin cannot acquire more unnoticed.
 
 ### Rendering verified
 
@@ -263,5 +293,66 @@ Reported explicitly rather than implied:
   specification (`tests/legacy_pickle.py`) and verified to use
   `SHORT_BINSTRING`/`BINSTRING`, but no Python 2.7 interpreter was available
   to cross-check against.
-* **The CI workflow itself** — the YAML parses and the matrix is defined,
-  but no job has run on GitHub Actions from this branch.
+* **Windows, at all** — see §8. The `other-platforms` jobs failed; the cause
+  is not yet established from the logs.
+* **The macOS CI jobs** — defined, triggered, but never assigned a hosted
+  runner, so they have produced no result. macOS evidence comes from
+  NESMDB-002 hardware runs instead.
+
+---
+
+## 8. Continuous integration results
+
+The workflow has now run on GitHub Actions for `uestraven/nesmdb`. Three runs
+exist, **all concluding `failure`**:
+
+| Run | Branch | Commit | Conclusion |
+|---|---|---|---|
+| [53064953857](https://github.com/uestraven/nesmdb/actions/runs/53064953857) | `qualify/macos-nesmdb-002` | `378328b` | failure |
+| [53056733706](https://github.com/uestraven/nesmdb/actions/runs/53056733706) | `qualify/macos-nesmdb-002` | `c59e23b` | failure |
+| (run 1) | `modernize/python3` | `c59e23b` | failure |
+
+Per-job, for the most recent run:
+
+| Job | Result |
+|---|---|
+| `linux / py3.12`, `py3.13`, `py3.14` | no failure annotation (deprecation notice only) |
+| `linux / py3.12 / minimum dependencies` | no failure annotation |
+| `sdist / wheel / editable` | no failure annotation |
+| `windows-latest / py3.12` | **failure** — `Process completed with exit code 1` |
+| `windows-latest / py3.14` | **failure** — `Process completed with exit code 1` |
+| `macos-latest / py3.12`, `py3.14` | **never ran** — "The job was not acquired by Runner of type hosted even after multiple attempts" |
+| `macos / native renderer` | **never ran** — same runner-acquisition message |
+
+Two conclusions follow, and both are recorded rather than smoothed over:
+
+1. **Windows is known failing, not untested.** Run 1 on `modernize/python3`
+   at `c59e23b` failed too, so this predates the NESMDB-002 work and is
+   carried over from NESMDB-001. The job log has not been read — the
+   unauthenticated GitHub API is rate-limited from this host and `gh` is not
+   authenticated here — so the cause is not yet established. Two constructs
+   in the suite are Windows-hostile by inspection and are the leading
+   candidates:
+   * `tests/test_renderer.py::make_fake_renderer` writes a `#!`-prefixed
+     script with no extension and marks it executable. Windows has no shebang
+     handling, and `os.access(path, os.X_OK)` is true for any readable file
+     there, so discovery would succeed and the subsequent `subprocess.run`
+     would fail. This affects the renderer tests that actually invoke the
+     stub, not the pure discovery ones.
+   * `tests/test_renderer.py` and `tests/test_cli.py` set `PATH` to the empty
+     string, which on Windows can prevent a spawned interpreter from loading
+     its DLLs.
+
+   Neither is a library defect; both are test-harness assumptions. Until the
+   log confirms the cause, **no Windows claim should be made in either
+   direction beyond "CI fails"**.
+
+2. **macOS CI has produced no evidence at all.** The jobs were queued and
+   abandoned by GitHub's runner allocation, not executed. The macOS
+   qualification in [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md) rests
+   entirely on hardware runs, which is stated there; the `renderer-macos`
+   job remains `continue-on-error`, so it cannot turn the run red either way.
+
+The workflow definition itself is therefore partially exercised: the Linux
+and packaging jobs are real evidence, the Windows jobs are real failures, and
+the macOS jobs are vacuous.

@@ -40,6 +40,13 @@ Two patches are applied to the pinned source, both recorded in
    path is given the five constants it needs (``MACOS_OSS_SHIM``). The macOS
    binary therefore links only ``libSystem`` and the system ``libz``.
 
+Retrieval is source-only. VGMPlay 0.40.8 bundles two sample recordings
+under ``VGMPlay/XMasFiles/`` which are not needed to compile ``vgm2wav``;
+they are dropped during extraction (or deleted after a ``--git-rev`` clone)
+and never written to disk. The checksum is verified over the whole archive
+before extraction, so this does not weaken the pin, and the build asserts
+afterwards that no musical material reached the source tree.
+
 Exit status is 0 on success. The resulting path is printed on stdout so it
 can be fed straight to ``$NESMDB_VGM2WAV``.
 """
@@ -74,6 +81,60 @@ VGMPLAY_SUBDIR = os.path.join(
 #: Pinned commit for the --git-rev fallback: the 0.40.8 tag.
 VGMPLAY_GIT_URL = 'https://github.com/vgmrips/vgmplay-legacy.git'
 VGMPLAY_GIT_REV = VGMPLAY_VERSION
+
+
+#: File extensions of musical material. The pinned VGMPlay tarball ships two
+#: sample recordings under ``VGMPlay/XMasFiles/``:
+#:
+#:   VGMPlay/XMasFiles/lemmings_012_tim7.vgm                 13638 bytes
+#:   VGMPlay/XMasFiles/SWJ-SQRC01_1C_trimmed_optimized.vgz     6408 bytes
+#:
+#: Neither is needed to compile ``vgm2wav``, and this project's retrieval
+#: policy is source-only: no third-party musical recording is written to
+#: disk. They are therefore dropped during extraction rather than merely
+#: left unread. The checksum is verified over the *whole* archive before
+#: extraction, so skipping members does not weaken the pin.
+MEDIA_SUFFIXES = ('.vgm', '.vgz', '.vgm.gz', '.mp3', '.wav', '.mid', '.midi',
+                  '.ogg', '.flac', '.m3u', '.m3u8')
+
+
+def is_media(name):
+  """True if an archive member or path is musical material."""
+  return os.path.basename(name).lower().endswith(MEDIA_SUFFIXES)
+
+
+def _source_only_filter(member, path):
+  """tarfile extraction filter: apply ``data`` rules, then drop media."""
+  member = tarfile.data_filter(member, path)
+  if member is None or is_media(member.name):
+    return None
+  return member
+
+
+def strip_media(root):
+  """Delete any musical material under ``root``. Returns what it removed.
+
+  Used for the ``--git-rev`` path, where a clone brings the same sample
+  files a tarball would.
+  """
+  removed = []
+  for dirpath, _, filenames in os.walk(root):
+    for name in filenames:
+      if is_media(name):
+        full = os.path.join(dirpath, name)
+        os.remove(full)
+        removed.append(os.path.relpath(full, root))
+  return sorted(removed)
+
+
+def assert_no_media(root):
+  """Fail loudly if any musical material reached ``root``."""
+  found = [os.path.relpath(os.path.join(d, n), root)
+           for d, _, fs in os.walk(root) for n in fs if is_media(n)]
+  if found:
+    raise RuntimeError(
+        'Source-only retrieval violated: musical material present under '
+        '{}: {}'.format(root, ', '.join(sorted(found))))
 
 
 def log(msg):
@@ -268,6 +329,9 @@ def main(argv=None):
                            check=True, stdout=subprocess.PIPE,
                            text=True).stdout.strip()
       log('Checked out commit {}'.format(rev))
+      removed = strip_media(clone_dir)
+      if removed:
+        log('Removed bundled musical material: {}'.format(', '.join(removed)))
       src_dir = os.path.join(clone_dir, 'VGMPlay')
       if not os.path.isdir(src_dir):
         raise RuntimeError('Could not find VGMPlay/ in the clone')
@@ -287,9 +351,14 @@ def main(argv=None):
         log('Checksum OK ({})'.format(digest[:16]))
       extract_dir = os.path.join(tmp, 'src')
       with tarfile.open(tarball, 'r:gz') as tf:
-        # filter='data' refuses absolute paths and traversal; it is the
-        # default from Python 3.14 and is requested explicitly for 3.12/3.13.
-        tf.extractall(extract_dir, filter='data')
+        skipped = [m.name for m in tf.getmembers() if is_media(m.name)]
+        # The filter applies tarfile's `data` rules -- which refuse absolute
+        # paths and traversal, and are the default from Python 3.14 -- and
+        # then drops musical material (see MEDIA_SUFFIXES).
+        tf.extractall(extract_dir, filter=_source_only_filter)
+      if skipped:
+        log('Skipped bundled musical material: {}'.format(
+            ', '.join(sorted(skipped))))
       src_dir = os.path.join(extract_dir, VGMPLAY_SUBDIR)
       if not os.path.isdir(src_dir):
         candidates = [os.path.join(r, 'VGMPlay')
@@ -297,6 +366,11 @@ def main(argv=None):
         if not candidates:
           raise RuntimeError('Could not find VGMPlay/ inside {}'.format(tarball))
         src_dir = candidates[0]
+
+    # Belt and braces: whichever retrieval path ran, nothing musical may
+    # have landed on disk.
+    if not args.src_tree:
+      assert_no_media(os.path.dirname(os.path.abspath(src_dir)))
 
     prepare_source(src_dir, args.fcommon)
     binary = build(src_dir, args.jobs, args.fcommon, args.c_standard)

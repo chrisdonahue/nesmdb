@@ -28,6 +28,14 @@ Suite counts are from after this work's additions: 548 tests. That is the
 rendering tests. "Skipped" entries are librosa-only tests when `[eval]` is
 not installed. The renderer was present for every row.
 
+> The figures in this section are **as measured on macOS at 548 tests** and
+> are deliberately left unchanged. Integration qualification afterwards added
+> 27 source-only retrieval tests, taking the suite to 575 on Linux
+> (563 + 12 librosa skips without `[eval]`). Those 27 are platform-neutral —
+> they exercise `tarfile` filtering and path handling, not the renderer — but
+> they have not been run on macOS hardware, so the rows below are not
+> restated.
+
 | Python | wheel | sdist | editable | `[eval]` (librosa) | strict-warning import | CLI |
 |---|---|---|---|---|---|---|
 | 3.12.16 | 536 passed, 12 skipped | pass | pass | 548 passed (librosa 1.0.1) | clean | pass |
@@ -151,12 +159,14 @@ platform-independent checks for pitch, wait timing and channel isolation.
   the same was not checked. It is not fixed here, because the fix belongs in
   the pinned C source or in input validation, and both are outside this
   assignment's scope.
-* **The pinned VGMPlay 0.40.8 tarball contains a commercial game-music
-  file**, `VGMPlay/XMasFiles/lemmings_012_tim7.vgm`. `build_vgm2wav.py`
-  extracts it only into a temporary directory and deletes it after the build.
-  It was never read, rendered or used in testing. Leaving it out at
-  extraction would remove it from disk entirely. That change is not made
-  here because it is not a macOS defect.
+* ~~**The pinned VGMPlay 0.40.8 tarball contains a commercial game-music
+  file.**~~ **Resolved.** The archive in fact contains *two* sample
+  recordings, not one: `VGMPlay/XMasFiles/lemmings_012_tim7.vgm` (13638
+  bytes) and `VGMPlay/XMasFiles/SWJ-SQRC01_1C_trimmed_optimized.vgz` (6408
+  bytes). `build_vgm2wav.py` now excludes both during extraction rather than
+  extracting and later deleting them, so neither reaches the filesystem, and
+  the build asserts afterwards that none did. The built binary is
+  byte-identical either way. See QUALIFICATION.md §4.
 * **Live playback** (`vgmplay`, `PlayingThread`) is not built or qualified.
   VGMPlay's `CLOCK_MONOTONIC`/`CLOCK_REALTIME` macros still override the
   system values on macOS. Only `PlayingThread` uses them, and `vgm2wav` never

@@ -9,7 +9,9 @@
 regression testing and documentation. The conversion algorithms, format
 definitions, public function signatures, serialized schemas and NES APU
 semantics are the original authors'; none were redesigned. No musical
-functionality was added, and the MIDI contract was not extended.
+functionality was added, and the MIDI contract was not extended. Retrieval is
+source-only throughout: no musical material is written to disk, by the test
+suite or by the native renderer build.
 
 ---
 
