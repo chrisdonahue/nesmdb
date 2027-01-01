@@ -151,6 +151,12 @@ platform-independent checks for pitch, wait timing and channel isolation.
   the same was not checked. It is not fixed here, because the fix belongs in
   the pinned C source or in input validation, and both are outside this
   assignment's scope.
+* **The pinned VGMPlay 0.40.8 tarball contains a commercial game-music
+  file**, `VGMPlay/XMasFiles/lemmings_012_tim7.vgm`. `build_vgm2wav.py`
+  extracts it only into a temporary directory and deletes it after the build.
+  It was never read, rendered or used in testing. Leaving it out at
+  extraction would remove it from disk entirely. That change is not made
+  here because it is not a macOS defect.
 * **Live playback** (`vgmplay`, `PlayingThread`) is not built or qualified.
   VGMPlay's `CLOCK_MONOTONIC`/`CLOCK_REALTIME` macros still override the
   system values on macOS. Only `PlayingThread` uses them, and `vgm2wav` never
