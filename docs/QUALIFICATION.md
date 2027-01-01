@@ -120,9 +120,18 @@ AttributeError: module 'numpy' has no attribute 'row_stack'
 ```
 
 (`np.row_stack` was removed in NumPy 2.5.) Plain `pip install '.[eval]'`
-resolves correctly — numba 0.68.1 with numpy 2.5.5, verified working — so no
-upper bound is declared. If you hit this, use `--prerelease disallow` or pin
-`numpy<2.6`. The defect is in numba's pre-release metadata, not in nesmdb.
+resolves correctly — numba 0.68.1 with numpy 2.5.5 — so no upper bound is
+declared.
+
+This has now been observed twice, the second time while replaying the CI
+`linux` job with `uv`: 12 tests in `test_render_native.py::TestCycleDistance`
+error out with `AttributeError: module 'numpy' has no attribute 'row_stack'`.
+Installing the same extra with `pip`, which is what CI does, gives numpy 2.5.5
+and numba 0.68.1 and all 623 tests pass. If you install with `uv`, pass
+`--prerelease disallow` or pin `numpy<2.6`. The defect is in numba's
+pre-release metadata, not in this package; it is recorded rather than worked
+around, because pinning here would constrain every consumer for a third-party
+pre-release's mistake.
 
 ---
 
@@ -461,6 +470,40 @@ Two conclusions follow, and both are recorded rather than smoothed over:
 The workflow definition itself is therefore partially exercised: the Linux
 and packaging jobs are real evidence, the Windows jobs are real failures, and
 the macOS jobs are vacuous.
+
+### Run 53079473344 — checkout assertion, fixed
+
+A later run failed **all ten jobs** at *Assert the checkout carries no musical
+assets*. The cause was in this workflow, not the package: the step's comment
+asserted that the repository contains no musical assets, and it does —
+`static/nlm_generated.mp3`, the original author's 835 KB NLM demonstration
+clip, tracked since upstream.
+
+`filter: blob:none` alone could never have prevented it. The filter defers
+blob transfer on the initial fetch; `actions/checkout` then checks out the
+whole tree, lazily fetching every blob it materialises. Excluding a path
+requires sparse rules as well:
+
+```yaml
+filter: blob:none
+sparse-checkout: |
+  /*
+  !/static/nlm_generated.mp3
+sparse-checkout-cone-mode: false
+```
+
+The sparse rules keep the file out of the working tree; the filter keeps its
+bytes off the wire. Cone mode cannot express "everything except one file".
+
+The asset remains tracked and unchanged. Nothing in CI references `static/`,
+and `MANIFEST.in` already prunes it from the sdist, so the four README figures
+ship exactly as before.
+
+Replayed locally against the fixed revision with the same rules: `static/`
+materialises only the four PNGs, every file the jobs need is present, and the
+assertion step's exact shell reports *checkout contains no musical assets*.
+The same shell against the full tree still finds the mp3 — the failure the run
+reported.
 
 ### Disposition
 

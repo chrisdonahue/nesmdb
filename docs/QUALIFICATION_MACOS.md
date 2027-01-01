@@ -182,11 +182,23 @@ covers that path with fakes rather than a live fetch, so the guarantee is
 tested without transferring the recordings. A macOS case-handling problem
 would therefore surface as a failed build, never as a quietly wrong result.
 
-**Outstanding:** a targeted macOS re-run of
-`python scripts/build_vgm2wav.py` plus `pytest tests/test_render_native.py`
-on Apple silicon, to confirm the retrieval path and renderer parity there.
-One command, no matrix re-run. Not done; no macOS hardware was available to
-this work.
+**Outstanding, with the work prepared.** `scripts/verify_macos.sh` performs
+the targeted verification in one command on Apple silicon: it records the
+host and whether the volume is case-insensitive, builds the renderer through
+the default source-only retrieval path, asserts the version gate ran and that
+all eight bundled recordings were reported never fetched, confirms the pinned
+revision, inspects the Mach-O binary and its links, installs the package,
+runs the native rendering and CLI rendering suites, and spot-checks rendering
+correctness (sample count, determinism, digital silence, a sustained A4
+peaking within 435-445 Hz, and channel muting). It prints PASS/FAIL per check
+and exits non-zero on any failure. No matrix re-run; a few minutes.
+
+Its shell is syntax-checked and its platform-neutral sections were dry-run on
+Linux, where all seven rendering spot-checks pass (A4 peak measured at
+440.0 Hz). **It has not been run on macOS**: no Apple hardware was available
+to this work. A different `vgm2wav` hash is expected there -- different
+compiler and architecture -- so the script compares rendering *behaviour*,
+not the binary.
 
 ## 5. Limitations and untested configurations
 
