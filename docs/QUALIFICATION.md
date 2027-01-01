@@ -5,7 +5,7 @@ executed on the machine described under [Test host](#test-host); claims that
 were *not* tested are marked as such and listed under
 [Untested](#untested-configurations).
 
-Suite: **511 pytest tests**, synthetic fixtures only. No NES-MDB corpus file
+Suite: **595 pytest tests**, synthetic fixtures only. No NES-MDB corpus file
 and no third-party musical recording is written to disk or used at any point.
 
 One precision, added after NESMDB-002: the *pinned VGMPlay source archive*
@@ -28,10 +28,10 @@ VGMPlay 0.40.8 renderer.
 
 | Python | Install | Import | `nesmdb_convert` | Tests | Native render | Notes |
 |---|---|---|---|---|---|---|
-| 3.12.16 | pass | pass | pass | **499 passed, 12 skipped** | pass | skips are librosa-only tests |
-| 3.13.18 | pass | pass | pass | **499 passed, 12 skipped** | pass | skips are librosa-only tests |
-| 3.14.8 | pass | pass | pass | **499 passed, 12 skipped** | pass | skips are librosa-only tests |
-| 3.15.2 | pass | pass | pass | **499 passed, 12 skipped** | pass | **not a declared target**; core works, librosa unavailable |
+| 3.12.16 | pass | pass | pass | **583 passed, 12 skipped** | pass | skips are librosa-only tests |
+| 3.13.18 | pass | pass | pass | **583 passed, 12 skipped** | pass | skips are librosa-only tests |
+| 3.14.8 | pass | pass | pass | **583 passed, 12 skipped** | pass | skips are librosa-only tests |
+| 3.15.2 | pass | pass | pass | **583 passed, 12 skipped** | pass | **not a declared target**; core works, librosa unavailable |
 | 3.11 and older | — | — | — | — | — | not supported (`python_requires = ">=3.12"`) |
 | 2.7 | — | — | — | — | — | support deliberately removed |
 
@@ -40,8 +40,8 @@ skipped:
 
 | Python | numpy | librosa | Tests |
 |---|---|---|---|
-| 3.13.18 | 2.4.6 | 1.1.0 | **511 passed, 0 skipped** |
-| 3.14.8 | 2.5.5 | 1.1.0 | **511 passed, 0 skipped** |
+| 3.13.18 | 2.4.6 | 1.1.0 | **595 passed, 0 skipped** |
+| 3.14.8 | 2.5.5 | 1.1.0 | **595 passed, 0 skipped** |
 
 Importing `nesmdb`, `nesmdb.vgm`, `nesmdb.score`, `nesmdb.serialize` and
 `nesmdb.renderer` under `-W error::DeprecationWarning -W error::SyntaxWarning`
@@ -72,7 +72,7 @@ Python 3.12.16, `pip install --no-deps` of the wheel on top of exact pins:
 | scipy | 1.11.4 | |
 | pretty_midi | 0.2.11 | |
 | tqdm | 4.67.1 | |
-| | | **499 passed, 12 skipped** |
+| | | **583 passed, 12 skipped** |
 
 This job exists so the bounds in `pyproject.toml` are tested rather than
 asserted. It is reproduced in CI as the `floor` job.
@@ -132,14 +132,16 @@ upper bound is declared. If you hit this, use `--prerelease disallow` or pin
 |---|---|---|---|
 | **Linux** (primary) | **qualified** | **qualified** | full suite on 4 interpreters, wheel + sdist + editable, renderer built from source and rendering verified |
 | macOS | **qualified** (NESMDB-002) | **qualified** (NESMDB-002), after a build-script fix | macOS 26.7.4, Apple M3 Pro, Apple clang 21; see [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md). The PR #11 patches alone did **not** build |
-| Windows | *not tested here* | **not supported** | CI job defined (`other-platforms`) for the Python package. Windows portability was *addressed* (temporary-file handling, `shutil.which`, argument-list subprocess calls) but not executed |
+| Windows | **known failing, deferred** | **not supported** | Both `windows-latest` CI jobs exit 1, on v0.2.1 and on v0.2.0 before it. Remediation is deferred by decision; the jobs are informational and cannot gate a release. See §8 |
 
 Linux is the primary qualification platform, as required.
 
 **CI has since run, and it changes this picture — see §8.** The Windows jobs
 executed and **failed**; the macOS jobs were never assigned a runner. macOS is
 qualified by the NESMDB-002 work on real hardware, not by CI. Windows is
-*known failing*, not merely untested.
+*known failing*, not merely untested, and its remediation is deferred: the
+`other-platforms` and `renderer-macos` jobs are marked `continue-on-error`
+and are informational only, so neither gates a release.
 
 **Python compatibility and renderer availability are independent.** A
 missing or unbuildable renderer affects only `vgm_to_wav` and
@@ -163,7 +165,7 @@ Built from VGMPlay **0.40.8**, pinned by tag and verified against SHA-256
 | GCC 16.x | `-std=gnu11` | **not** applied | fails: `multiple definition of 'VGMEnd'` |
 | GCC 16.x | `-std=gnu11` | applied | **links, renders correctly** |
 | Clang | — | — | *not tested* |
-| Apple clang 21 (macOS, arm64 and x86_64) | `gnu11` or default (gnu17) | applied or not | **links, renders correctly**; see [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md) |
+| Apple clang 21 (macOS arm64; x86_64 under Rosetta 2, not Intel hardware) | `gnu11` or default (gnu17) | applied or not | **links, renders correctly**; see [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md) |
 | Windows / MSVC or MinGW | — | — | *not tested; not supported* |
 
 So the original renderer version **can** still be built reproducibly, with
@@ -173,25 +175,71 @@ qualification.
 
 ### Source-only retrieval
 
-The pinned archive carries two sample recordings that are not needed to
-compile anything:
+VGMPlay 0.40.8 carries a directory of sample music, `VGMPlay/XMasFiles/`,
+none of which is needed to compile `vgm2wav`:
 
-| Member | Size |
+| Member | Size | Format |
+|---|---|---|
+| `SWJ-SQRC01_1C.h` | 38 897 | song data as a C array |
+| `SWJ-SQRC01_1C_trimmed_optimized.vgz` | 6 408 | VGM, gzipped |
+| `WEWISH.CMF` | 8 773 | Creative Music File |
+| `XMasBonus.h` | 219 861 | song data as a C array |
+| `clyde1_1.dro` | 7 667 | DOSBox OPL capture |
+| `lem_xmas_001_jb.dro` | 12 544 | DOSBox OPL capture |
+| `lemmings_012_tim7.vgm` | 13 638 | VGM |
+| `rudolph.dro` | 5 201 | DOSBox OPL capture |
+
+Exclusion is **by directory, before the bytes are fetched**. Two of the eight
+are `.h` files holding song data as C arrays, which no extension list would
+reliably catch — so matching on the directory is both simpler and safer.
+
+The default retrieval is a partial, sparse `git fetch` pinned to the
+immutable commit `7e5808f659bef284a10cdaf7c420282c342f428e` (the commit the
+`0.40.8` tag names; a tag is a mutable reference, a commit id is the
+content). `--filter=blob:none` defers blob transfer and the sparse-checkout
+excludes `/VGMPlay/XMasFiles/`, so those blobs are never requested. The
+script then *proves* it, under `GIT_NO_LAZY_FETCH=1` so that the check cannot
+itself trigger the fetch it is testing for:
+
+```
+Checked out immutable commit 7e5808f659bef284a10cdaf7c420282c342f428e
+Never fetched 8 excluded object(s):
+  972d3ed199bc VGMPlay/XMasFiles/SWJ-SQRC01_1C.h
+  97fc202ac3b8 VGMPlay/XMasFiles/SWJ-SQRC01_1C_trimmed_optimized.vgz
+  6e6ebc6fb678 VGMPlay/XMasFiles/WEWISH.CMF
+  1fa9472d0127 VGMPlay/XMasFiles/XMasBonus.h
+  7e3ab4d97584 VGMPlay/XMasFiles/clyde1_1.dro
+  1e1e432e1b24 VGMPlay/XMasFiles/lem_xmas_001_jb.dro
+  79da3eceb25e VGMPlay/XMasFiles/lemmings_012_tim7.vgm
+  46ca1b8e758b VGMPlay/XMasFiles/rudolph.dro
+```
+
+`--tarball` remains available for offline and mirrored builds. A tarball is
+one opaque stream, so that path necessarily transfers the whole archive
+before anything can be excluded; the members are then dropped at extraction
+and never written to disk, and the path warns about the difference. This is
+stated rather than glossed: **only the default git path avoids fetching the
+bytes at all.**
+
+#### Renderer parity after the correction
+
+| Retrieval path | `vgm2wav` sha256 |
 |---|---|
-| `VGMPlay/XMasFiles/lemmings_012_tim7.vgm` | 13638 bytes |
-| `VGMPlay/XMasFiles/SWJ-SQRC01_1C_trimmed_optimized.vgz` | 6408 bytes |
+| tarball, before any exclusion | `0c48aa369de75b43266626bff9b8ee79108765a4314202cce3cdff2c986fcdc2` |
+| tarball, excluded at extraction | `0c48aa369de75b43266626bff9b8ee79108765a4314202cce3cdff2c986fcdc2` |
+| **sparse git, excluded before fetch** | `0c48aa369de75b43266626bff9b8ee79108765a4314202cce3cdff2c986fcdc2` |
 
-`scripts/build_vgm2wav.py` drops them in its `tarfile` extraction filter (and
-deletes them after a `--git-rev` clone), then asserts that no musical
-material reached the source tree. Verified: the build logs
-`Skipped bundled musical material: ...` naming both, and the resulting binary
-is **byte-identical** (`sha256 0c48aa36…`) to one built before the exclusion
-was added, rendering bit-identical audio — so the renderer is unaffected.
+All three byte-identical. Rendered output compared sample-for-sample across
+five fixtures (NTSC melody, simple melody, all-channel simplified, PAL,
+digital silence): `max|a-b| = 0.0` in every case.
 
-`tests/test_build_script.py::TestSourceOnlyRetrieval` covers the filter, the
-clone path, the failure assertion, and — when `$NESMDB_VGMPLAY_TARBALL`
-points at the real archive — that it contains exactly these two files and no
-others, so a future pin cannot acquire more unnoticed.
+`tests/test_build_script.py::TestSourceOnlyRetrieval` (47 tests) covers
+directory matching with and without an archive prefix, that it does not
+overreach, that every one of the eight assets is excluded, the sparse
+pattern set, that the pin is a commit id rather than a tag, the tarball
+filter, that the filter still refuses path traversal, the cleanup path, the
+failure assertion, and — with `$NESMDB_VGMPLAY_TARBALL` set — that the real
+archive contains exactly these eight files and no others.
 
 ### Rendering verified
 
@@ -239,6 +287,29 @@ approximating; see MIGRATION.md §7.
 Wheel contents were asserted to contain no `tests/`, no `.vgm`, `.mp3`,
 `.wav` or `.mid` files, and 26 files in total. The sdist additionally ships
 `tests/`, `scripts/`, `docs/` and `NOTICE`.
+
+### Artifact checksums (v0.2.1)
+
+| Artifact | SHA-256 |
+|---|---|
+| `nesmdb-0.2.1-py3-none-any.whl` | `3f60ee292c7075c365ea1b9209a3c30f8059242317a3055db4d20c0a6224274d` |
+| `vgm2wav` (VGMPlay 0.40.8, GCC 7.3.1, `-std=gnu11`) | `0c48aa369de75b43266626bff9b8ee79108765a4314202cce3cdff2c986fcdc2` |
+
+Reproducibility, stated exactly:
+
+* **The wheel is reproducible** from the tagged tree with
+  `SOURCE_DATE_EPOCH=1767225600` (two independent builds agree). Without a
+  fixed epoch, zip entry timestamps vary and the hash does not reproduce — so
+  that variable is part of the recorded figure, not an aside.
+* **The sdist is not reproducible**, even with a fixed epoch: setuptools does
+  not apply `SOURCE_DATE_EPOCH` to the gzip header, so two builds of the same
+  tree differ. Its hash is recorded in the `v0.2.1` tag annotation for the
+  one published artifact, and is not claimed to be derivable from the tree.
+  (The sdist also ships `docs/`, so it could not contain its own checksum in
+  any case.)
+* **The renderer hash is identical across all three retrieval paths** — see
+  §4 — and depends on the compiler, so it reproduces only with GCC 7.3.1 and
+  `-std=gnu11` on this host.
 
 **No native source is fetched during installation.** Verified by inspecting
 every install mode above: nothing under `/tmp/build_vgmplay` (the path the
@@ -356,3 +427,19 @@ Two conclusions follow, and both are recorded rather than smoothed over:
 The workflow definition itself is therefore partially exercised: the Linux
 and packaging jobs are real evidence, the Windows jobs are real failures, and
 the macOS jobs are vacuous.
+
+### Disposition
+
+**Windows qualification is deferred, by decision, and no remediation was
+attempted.** The consequences are made explicit rather than left implicit:
+
+* `other-platforms` (macOS and Windows) and `renderer-macos` carry
+  `continue-on-error: true`, and the Windows test step does too. They are
+  **informational and cannot gate a release**.
+* `linux` (3.12 / 3.13 / 3.14), `floor` and `packaging` remain the release
+  gates. A red release build means one of those failed.
+* v0.2.1 is a **Linux and macOS ARM64** release candidate. Windows is
+  neither qualified nor claimed, and the failure is recorded here as a known
+  limitation with its candidate causes, not as an open action.
+* The two suspected causes remain unconfirmed because the job log was never
+  read. That is stated as unknown, not inferred.

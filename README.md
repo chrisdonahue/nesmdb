@@ -217,10 +217,18 @@ python scripts/build_vgm2wav.py --out-dir build/renderer
 export NESMDB_VGM2WAV="$PWD/build/renderer/vgm2wav"
 ```
 
-The script needs a C toolchain and zlib headers
-(`apt install build-essential zlib1g-dev` on Debian/Ubuntu). It pins the
-VGMPlay revision and verifies its SHA-256; it never clones an unpinned
-branch. Two portability patches are applied and documented in
+The script needs `git`, a C toolchain and zlib headers
+(`apt install build-essential zlib1g-dev` on Debian/Ubuntu; on macOS the
+Xcode Command Line Tools provide all three).
+
+It fetches the immutable commit `7e5808f6` — the one the VGMPlay `0.40.8`
+tag names — as a partial, sparse checkout, and verifies the fetched HEAD
+against that pin. It never clones an unpinned branch. The sparse rules
+exclude `VGMPlay/XMasFiles/`, eight bundled sample recordings that are not
+needed to build anything, so their bytes are never fetched at all. Pass
+`--tarball` for an offline or mirrored build from the release archive
+instead; that path transfers the whole archive and excludes the recordings at
+extraction. Portability patches and the full rationale are in
 [docs/MIGRATION.md](docs/MIGRATION.md).
 
 `nesmdb` locates the renderer in this order, first hit wins:

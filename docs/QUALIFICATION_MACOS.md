@@ -34,7 +34,7 @@ not installed. The renderer was present for every row.
 > (563 + 12 librosa skips without `[eval]`). Those 27 are platform-neutral —
 > they exercise `tarfile` filtering and path handling, not the renderer — but
 > they have not been run on macOS hardware, so the rows below are not
-> restated.
+> restated. The figure is 595 after the pre-fetch retrieval correction.
 
 | Python | wheel | sdist | editable | `[eval]` (librosa) | strict-warning import | CLI |
 |---|---|---|---|---|---|---|
@@ -163,10 +163,12 @@ platform-independent checks for pitch, wait timing and channel isolation.
   file.**~~ **Resolved.** The archive in fact contains *two* sample
   recordings, not one: `VGMPlay/XMasFiles/lemmings_012_tim7.vgm` (13638
   bytes) and `VGMPlay/XMasFiles/SWJ-SQRC01_1C_trimmed_optimized.vgz` (6408
-  bytes). `build_vgm2wav.py` now excludes both during extraction rather than
-  extracting and later deleting them, so neither reaches the filesystem, and
-  the build asserts afterwards that none did. The built binary is
-  byte-identical either way. See QUALIFICATION.md §4.
+  bytes) — and in fact **eight** assets in total once the `.dro`, `.CMF` and
+  the two song-data `.h` files are counted. `build_vgm2wav.py` now excludes
+  the whole `VGMPlay/XMasFiles/` directory *before the bytes are fetched*,
+  via a partial sparse git fetch pinned to an immutable commit; the tarball
+  path remains as an opt-in that excludes at extraction instead. The built
+  binary is byte-identical across all three paths. See QUALIFICATION.md §4.
 * **Live playback** (`vgmplay`, `PlayingThread`) is not built or qualified.
   VGMPlay's `CLOCK_MONOTONIC`/`CLOCK_REALTIME` macros still override the
   system values on macOS. Only `PlayingThread` uses them, and `vgm2wav` never

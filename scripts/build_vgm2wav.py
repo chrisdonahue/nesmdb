@@ -40,12 +40,29 @@ Two patches are applied to the pinned source, both recorded in
    path is given the five constants it needs (``MACOS_OSS_SHIM``). The macOS
    binary therefore links only ``libSystem`` and the system ``libz``.
 
-Retrieval is source-only. VGMPlay 0.40.8 bundles two sample recordings
-under ``VGMPlay/XMasFiles/`` which are not needed to compile ``vgm2wav``;
-they are dropped during extraction (or deleted after a ``--git-rev`` clone)
-and never written to disk. The checksum is verified over the whole archive
-before extraction, so this does not weaken the pin, and the build asserts
-afterwards that no musical material reached the source tree.
+Retrieval is source-only, and the exclusion happens *before* the bytes are
+fetched. VGMPlay 0.40.8 carries a directory of sample music,
+``VGMPlay/XMasFiles/``, none of which is needed to compile ``vgm2wav``:
+
+    SWJ-SQRC01_1C.h                        38897   song data as a C array
+    SWJ-SQRC01_1C_trimmed_optimized.vgz     6408   VGM, gzipped
+    WEWISH.CMF                              8773   Creative Music File
+    XMasBonus.h                           219861   song data as a C array
+    clyde1_1.dro                            7667   DOSBox OPL capture
+    lem_xmas_001_jb.dro                    12544   DOSBox OPL capture
+    lemmings_012_tim7.vgm                  13638   VGM
+    rudolph.dro                             5201   DOSBox OPL capture
+
+The default retrieval is a partial, sparse git fetch pinned to an immutable
+commit: ``--filter=blob:none`` defers blob transfer, and a sparse-checkout
+that excludes ``/VGMPlay/XMasFiles/`` means those blobs are never requested.
+Verified with ``GIT_NO_LAZY_FETCH=1 git cat-file --batch-check``: every one
+of the eight objects reports ``missing`` after a successful build.
+
+``--tarball`` selects the release archive instead. A tarball is one opaque
+stream, so that path necessarily transfers the whole thing; the members are
+then excluded at extraction and never written to disk. It is offered for
+offline and mirrored builds and warns about the difference.
 
 Exit status is 0 on success. The resulting path is printed on stdout so it
 can be fed straight to ``$NESMDB_VGM2WAV``.
@@ -71,16 +88,25 @@ VGMPLAY_VERSION = '0.40.8'
 VGMPLAY_URL = (
     'https://github.com/vgmrips/vgmplay-legacy/archive/refs/tags/{}.tar.gz'
     .format(VGMPLAY_VERSION))
-#: SHA-256 of the pinned tarball, verified on every build; a mismatch aborts.
-#: GitHub generates release tarballs on demand, so if this ever stops matching
-#: use --git-rev (below), which pins the content by commit hash instead.
+#: SHA-256 of the pinned tarball, verified whenever --tarball is used.
+#: GitHub generates release tarballs on demand, so this can in principle drift;
+#: the git pin below is content-addressed and cannot.
 VGMPLAY_SHA256 = (
     '769a8d50154473fe3319136de61272a6faa9f1a5348eba9bb52ae41f679b552e')
 VGMPLAY_SUBDIR = os.path.join(
     'vgmplay-legacy-{}'.format(VGMPLAY_VERSION), 'VGMPlay')
-#: Pinned commit for the --git-rev fallback: the 0.40.8 tag.
 VGMPLAY_GIT_URL = 'https://github.com/vgmrips/vgmplay-legacy.git'
-VGMPLAY_GIT_REV = VGMPLAY_VERSION
+#: Immutable pin for the default retrieval path. This is the commit the
+#: ``0.40.8`` tag points at, recorded as a SHA because a tag is a mutable
+#: reference while a commit id is the content. Verified after fetching.
+VGMPLAY_GIT_COMMIT = '7e5808f659bef284a10cdaf7c420282c342f428e'
+VGMPLAY_GIT_REV = VGMPLAY_GIT_COMMIT
+
+#: Directories excluded from retrieval entirely. Excluding the directory
+#: rather than matching file extensions is deliberate: XMasFiles/ holds six
+#: distinct music formats, two of them ``.h`` files containing song data as C
+#: arrays, which no extension list would reliably catch.
+EXCLUDED_DIRS = ('VGMPlay/XMasFiles',)
 
 
 #: File extensions of musical material. The pinned VGMPlay tarball ships two
@@ -95,42 +121,72 @@ VGMPLAY_GIT_REV = VGMPLAY_VERSION
 #: left unread. The checksum is verified over the *whole* archive before
 #: extraction, so skipping members does not weaken the pin.
 MEDIA_SUFFIXES = ('.vgm', '.vgz', '.vgm.gz', '.mp3', '.wav', '.mid', '.midi',
-                  '.ogg', '.flac', '.m3u', '.m3u8')
+                  '.ogg', '.flac', '.m3u', '.m3u8', '.dro', '.cmf', '.dosbox')
 
 
 def is_media(name):
-  """True if an archive member or path is musical material."""
+  """True if an archive member or path is musical material.
+
+  Extension matching is a backstop only; ``is_excluded`` is the primary
+  mechanism, because two of the bundled recordings are ``.h`` files holding
+  song data as C arrays.
+  """
   return os.path.basename(name).lower().endswith(MEDIA_SUFFIXES)
 
 
+def is_excluded(name):
+  """True if a repo-relative path lies under an excluded directory.
+
+  Accepts names with or without a leading archive prefix, e.g. both
+  ``VGMPlay/XMasFiles/x`` and ``vgmplay-legacy-0.40.8/VGMPlay/XMasFiles/x``.
+  """
+  parts = name.replace(os.sep, '/').split('/')
+  for excluded in EXCLUDED_DIRS:
+    needle = excluded.split('/')
+    for i in range(len(parts) - len(needle) + 1):
+      if parts[i:i + len(needle)] == needle:
+        return True
+  return False
+
+
+def sparse_patterns():
+  """git sparse-checkout patterns: everything except the excluded dirs."""
+  return ['/*'] + ['!/{}/'.format(d) for d in EXCLUDED_DIRS]
+
+
 def _source_only_filter(member, path):
-  """tarfile extraction filter: apply ``data`` rules, then drop media."""
+  """tarfile extraction filter: ``data`` rules, then drop excluded members."""
   member = tarfile.data_filter(member, path)
-  if member is None or is_media(member.name):
+  if member is None or is_excluded(member.name) or is_media(member.name):
     return None
   return member
 
 
 def strip_media(root):
-  """Delete any musical material under ``root``. Returns what it removed.
+  """Delete any excluded or musical material under ``root``.
 
-  Used for the ``--git-rev`` path, where a clone brings the same sample
-  files a tarball would.
+  A last-resort cleanup for a caller-supplied ``--src-tree``; the fetch paths
+  are expected to leave nothing for it to do.
   """
   removed = []
   for dirpath, _, filenames in os.walk(root):
     for name in filenames:
-      if is_media(name):
-        full = os.path.join(dirpath, name)
+      full = os.path.join(dirpath, name)
+      rel = os.path.relpath(full, root)
+      if is_excluded(rel) or is_media(name):
         os.remove(full)
-        removed.append(os.path.relpath(full, root))
+        removed.append(rel)
   return sorted(removed)
 
 
 def assert_no_media(root):
-  """Fail loudly if any musical material reached ``root``."""
-  found = [os.path.relpath(os.path.join(d, n), root)
-           for d, _, fs in os.walk(root) for n in fs if is_media(n)]
+  """Fail loudly if any excluded or musical material reached ``root``."""
+  found = []
+  for d, _, fs in os.walk(root):
+    for n in fs:
+      rel = os.path.relpath(os.path.join(d, n), root)
+      if is_excluded(rel) or is_media(n):
+        found.append(rel)
   if found:
     raise RuntimeError(
         'Source-only retrieval violated: musical material present under '
@@ -139,6 +195,90 @@ def assert_no_media(root):
 
 def log(msg):
   print(msg, file=sys.stderr)
+
+
+def _git(repo, *args, **kwargs):
+  """Run git in ``repo``.
+
+  ``no_lazy_fetch=True`` sets ``GIT_NO_LAZY_FETCH``, which forbids git from
+  silently backfilling a missing blob from the promisor remote. That is
+  required for the verification step -- otherwise inspecting an excluded blob
+  would fetch the very bytes we are asserting were never fetched -- but it
+  must NOT be set during checkout, which legitimately fetches the blobs of
+  the files inside the sparse set.
+  """
+  env = dict(os.environ)
+  if kwargs.pop('no_lazy_fetch', False):
+    env['GIT_NO_LAZY_FETCH'] = '1'
+  env.setdefault('GIT_TERMINAL_PROMPT', '0')
+  return subprocess.run(['git', '-C', repo] + list(args), env=env,
+                        check=kwargs.pop('check', True),
+                        stdout=kwargs.pop('stdout', None), text=True, **kwargs)
+
+
+def fetch_source_sparse(dest, commit=VGMPLAY_GIT_COMMIT,
+                        url=VGMPLAY_GIT_URL):
+  """Fetch the pinned revision without ever transferring excluded blobs.
+
+  ``--filter=blob:none`` makes the fetch defer blob contents, and a
+  sparse-checkout that excludes EXCLUDED_DIRS means the deferred blobs under
+  those directories are never requested. Returns the repository root.
+  """
+  os.makedirs(dest, exist_ok=True)
+  _git(dest, 'init', '--quiet')
+  _git(dest, 'remote', 'add', 'origin', url)
+  # Set the sparse rules *before* any checkout, so the excluded paths are
+  # never materialised and their blobs never demanded.
+  _git(dest, 'sparse-checkout', 'set', '--no-cone', *sparse_patterns())
+  log('Fetching {} at {} (blob:none, sparse)'.format(url, commit[:12]))
+  _git(dest, 'fetch', '--quiet', '--depth', '1', '--filter=blob:none',
+       'origin', commit)
+  _git(dest, '-c', 'advice.detachedHead=false', 'checkout', '--quiet',
+       'FETCH_HEAD')
+
+  head = _git(dest, 'rev-parse', 'HEAD',
+              stdout=subprocess.PIPE).stdout.strip()
+  if head != commit:
+    raise RuntimeError(
+        'Pinned revision mismatch: asked for {}, got {}'.format(commit, head))
+  log('Checked out immutable commit {}'.format(head))
+  return dest
+
+
+def assert_blobs_never_fetched(repo, paths=EXCLUDED_DIRS):
+  """Assert the excluded directories' blobs are absent from the object store.
+
+  This is the positive proof that the exclusion happened before transfer
+  rather than after: every object under ``paths`` must report ``missing``.
+  Returns the list of (path, oid) pairs confirmed absent.
+  """
+  listing = _git(repo, 'ls-tree', '-r', 'HEAD', '--', *paths,
+                 no_lazy_fetch=True,
+                 stdout=subprocess.PIPE).stdout.split('\n')
+  entries = []
+  for line in listing:
+    if not line.strip():
+      continue
+    meta, _, path = line.partition('\t')
+    fields = meta.split()
+    if len(fields) >= 3 and fields[1] == 'blob':
+      entries.append((path, fields[2]))
+  if not entries:
+    raise RuntimeError(
+        'Expected {} to exist at the pinned revision but found no entries; '
+        'the pin or the exclusion list is wrong'.format(', '.join(paths)))
+
+  check = _git(repo, 'cat-file', '--batch-check', check=False,
+               no_lazy_fetch=True,
+               input='\n'.join(oid for _, oid in entries) + '\n',
+               stdout=subprocess.PIPE).stdout.split('\n')
+  present = [entries[i][0] for i, line in enumerate(check)
+             if i < len(entries) and 'missing' not in line]
+  if present:
+    raise RuntimeError(
+        'Excluded blobs were fetched after all: {}'.format(
+            ', '.join(sorted(present))))
+  return entries
 
 
 def download(url, dest):
@@ -285,8 +425,14 @@ def main(argv=None):
       '--out-dir', default=os.path.join('build', 'renderer'),
       help='directory to copy the built vgm2wav into (default: %(default)s)')
   parser.add_argument(
+      '--tarball', action='store_true',
+      help='retrieve the release tarball instead of a sparse git fetch. A '
+           'tarball is one opaque stream, so this transfers the bundled '
+           'sample music before it can be excluded; the members are dropped '
+           'at extraction and never written to disk')
+  parser.add_argument(
       '--source', default=None,
-      help='use an already-downloaded VGMPlay tarball instead of fetching it')
+      help='use an already-downloaded VGMPlay tarball (implies --tarball)')
   parser.add_argument(
       '--src-tree', default=None,
       help='build an already-extracted VGMPlay/ directory and skip download')
@@ -297,10 +443,9 @@ def main(argv=None):
       '--fcommon', action='store_true',
       help='build with -fcommon instead of patching the duplicate VGMEnd')
   parser.add_argument(
-      '--git-rev', nargs='?', const=VGMPLAY_GIT_REV, default=None,
-      metavar='REV',
-      help='fetch the pinned revision with git instead of downloading a '
-           'tarball (default REV: {})'.format(VGMPLAY_GIT_REV))
+      '--git-rev', default=VGMPLAY_GIT_COMMIT, metavar='REV',
+      help='override the pinned commit fetched by the default sparse git '
+           'path (default: the 0.40.8 commit %(default)s)')
   parser.add_argument(
       '--c-standard', default=C_STANDARD,
       help='-std= flag passed to the compiler; pass an empty string to use '
@@ -314,28 +459,31 @@ def main(argv=None):
 
   os.makedirs(args.out_dir, exist_ok=True)
 
+  use_tarball = args.tarball or bool(args.source)
+  retrieval_root = None
+
   with tempfile.TemporaryDirectory(prefix='nesmdb-vgmplay-') as tmp:
     if args.src_tree:
       src_dir = os.path.abspath(args.src_tree)
-    elif args.git_rev:
-      # Pinned by revision, never a floating branch.
-      clone_dir = os.path.join(tmp, 'src')
-      log('Cloning {} at {}'.format(VGMPLAY_GIT_URL, args.git_rev))
-      subprocess.run(
-          ['git', 'clone', '--quiet', '--depth', '1',
-           '--branch', args.git_rev, VGMPLAY_GIT_URL, clone_dir],
-          check=True)
-      rev = subprocess.run(['git', '-C', clone_dir, 'rev-parse', 'HEAD'],
-                           check=True, stdout=subprocess.PIPE,
-                           text=True).stdout.strip()
-      log('Checked out commit {}'.format(rev))
-      removed = strip_media(clone_dir)
+      removed = strip_media(src_dir)
       if removed:
-        log('Removed bundled musical material: {}'.format(', '.join(removed)))
-      src_dir = os.path.join(clone_dir, 'VGMPlay')
+        log('Removed musical material from the supplied tree: {}'.format(
+            ', '.join(removed)))
+    elif not use_tarball:
+      repo = fetch_source_sparse(os.path.join(tmp, 'src'), args.git_rev)
+      retrieval_root = repo
+      confirmed = assert_blobs_never_fetched(repo)
+      log('Never fetched {} excluded object(s):'.format(len(confirmed)))
+      for path, oid in confirmed:
+        log('  {} {}'.format(oid[:12], path))
+      src_dir = os.path.join(repo, 'VGMPlay')
       if not os.path.isdir(src_dir):
-        raise RuntimeError('Could not find VGMPlay/ in the clone')
+        raise RuntimeError('Could not find VGMPlay/ at the pinned revision')
     else:
+      log('WARNING: --tarball transfers the complete archive, including '
+          '{} bundled sample recordings, before they can be excluded. The '
+          'default sparse git path never fetches them.'.format(
+              len(EXCLUDED_DIRS) and 8))
       tarball = args.source
       if tarball is None:
         tarball = os.path.join(tmp, 'vgmplay-{}.tar.gz'.format(VGMPLAY_VERSION))
@@ -350,15 +498,19 @@ def main(argv=None):
               .format(tarball, VGMPLAY_SHA256, digest))
         log('Checksum OK ({})'.format(digest[:16]))
       extract_dir = os.path.join(tmp, 'src')
+      retrieval_root = extract_dir
       with tarfile.open(tarball, 'r:gz') as tf:
-        skipped = [m.name for m in tf.getmembers() if is_media(m.name)]
+        skipped = [m.name for m in tf.getmembers()
+                   if m.isfile() and (is_excluded(m.name)
+                                      or is_media(m.name))]
         # The filter applies tarfile's `data` rules -- which refuse absolute
         # paths and traversal, and are the default from Python 3.14 -- and
         # then drops musical material (see MEDIA_SUFFIXES).
         tf.extractall(extract_dir, filter=_source_only_filter)
       if skipped:
-        log('Skipped bundled musical material: {}'.format(
-            ', '.join(sorted(skipped))))
+        log('Excluded at extraction ({} member(s)):'.format(len(skipped)))
+        for name in sorted(skipped):
+          log('  {}'.format(name))
       src_dir = os.path.join(extract_dir, VGMPLAY_SUBDIR)
       if not os.path.isdir(src_dir):
         candidates = [os.path.join(r, 'VGMPlay')
@@ -367,10 +519,8 @@ def main(argv=None):
           raise RuntimeError('Could not find VGMPlay/ inside {}'.format(tarball))
         src_dir = candidates[0]
 
-    # Belt and braces: whichever retrieval path ran, nothing musical may
-    # have landed on disk.
-    if not args.src_tree:
-      assert_no_media(os.path.dirname(os.path.abspath(src_dir)))
+    # Whichever retrieval path ran, nothing musical may be on disk.
+    assert_no_media(retrieval_root or src_dir)
 
     prepare_source(src_dir, args.fcommon)
     binary = build(src_dir, args.jobs, args.fcommon, args.c_standard)

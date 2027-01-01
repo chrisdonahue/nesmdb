@@ -174,20 +174,61 @@ class TestSourceOnlyRetrieval:
   Neither is needed to compile ``vgm2wav``.
   """
 
-  #: Exactly what the pinned 0.40.8 tarball carries, by name and size.
+  #: Exactly what the pinned 0.40.8 source carries under XMasFiles/, by name
+  #: and size. Two of these are .h files holding song data as C arrays, which
+  #: is why the exclusion is by directory rather than by file extension.
   BUNDLED = {
-      'VGMPlay/XMasFiles/lemmings_012_tim7.vgm': 13638,
+      'VGMPlay/XMasFiles/SWJ-SQRC01_1C.h': 38897,
       'VGMPlay/XMasFiles/SWJ-SQRC01_1C_trimmed_optimized.vgz': 6408,
+      'VGMPlay/XMasFiles/WEWISH.CMF': 8773,
+      'VGMPlay/XMasFiles/XMasBonus.h': 219861,
+      'VGMPlay/XMasFiles/clyde1_1.dro': 7667,
+      'VGMPlay/XMasFiles/lem_xmas_001_jb.dro': 12544,
+      'VGMPlay/XMasFiles/lemmings_012_tim7.vgm': 13638,
+      'VGMPlay/XMasFiles/rudolph.dro': 5201,
   }
 
   @pytest.mark.parametrize('name', [
       'song.vgm', 'song.vgz', 'a.MP3', 'b.Wav', 'c.mid', 'd.midi',
-      'e.ogg', 'f.flac', 'list.m3u', 'list.m3u8',
+      'e.ogg', 'f.flac', 'list.m3u', 'list.m3u8', 'g.dro', 'h.CMF',
       'XMasFiles/lemmings_012_tim7.vgm',
       'XMasFiles/SWJ-SQRC01_1C_trimmed_optimized.vgz',
   ])
   def test_media_is_recognized(self, build_script, name):
     assert build_script.is_media(name)
+
+  @pytest.mark.parametrize('name', sorted(BUNDLED))
+  def test_every_bundled_asset_is_excluded(self, build_script, name):
+    """Including the two .h files, which no extension list would catch."""
+    assert build_script.is_excluded(name)
+
+  @pytest.mark.parametrize('name', [
+      'VGMPlay/XMasFiles/x', 'vgmplay-legacy-0.40.8/VGMPlay/XMasFiles/x',
+      'a/b/VGMPlay/XMasFiles/deep/er.bin',
+  ])
+  def test_exclusion_matches_with_or_without_an_archive_prefix(
+      self, build_script, name):
+    assert build_script.is_excluded(name)
+
+  @pytest.mark.parametrize('name', [
+      'VGMPlay/Makefile', 'VGMPlay/VGMPlay.c', 'VGMPlay/chips/nes_apu.c',
+      'VGMPlay/XMasFilesNot/x.c', 'XMasFiles.c',
+  ])
+  def test_exclusion_does_not_overreach(self, build_script, name):
+    assert not build_script.is_excluded(name)
+
+  def test_sparse_patterns_exclude_every_excluded_dir(self, build_script):
+    patterns = build_script.sparse_patterns()
+    assert patterns[0] == '/*'
+    for d in build_script.EXCLUDED_DIRS:
+      assert '!/{}/'.format(d) in patterns
+
+  def test_the_pin_is_a_commit_id_not_a_tag(self, build_script):
+    """A tag is a mutable reference; the pin must be the content itself."""
+    commit = build_script.VGMPLAY_GIT_COMMIT
+    assert len(commit) == 40
+    assert all(c in '0123456789abcdef' for c in commit)
+    assert build_script.VGMPLAY_GIT_REV == commit
 
   @pytest.mark.parametrize('name', [
       'Makefile', 'VGMPlay.c', 'Stream.c', 'VGMPlay.h', 'vgm2wav.c',
@@ -210,7 +251,7 @@ class TestSourceOnlyRetrieval:
                                                           tmp_path):
     import tarfile
     names = ['VGMPlay/Makefile', 'VGMPlay/VGMPlay.c',
-             'VGMPlay/chips/nes_apu.c'] + list(self.BUNDLED)
+             'VGMPlay/chips/nes_apu.c'] + sorted(self.BUNDLED)
     archive = self._archive(tmp_path, names)
     out = tmp_path / 'out'
     with tarfile.open(archive, 'r:gz') as tf:
@@ -240,6 +281,7 @@ class TestSourceOnlyRetrieval:
       (root / name).write_bytes(b'\x00' * 8)
     removed = build_script.strip_media(str(root))
     assert removed == sorted(n.replace('/', os.sep) for n in self.BUNDLED)
+    assert list((root / 'VGMPlay' / 'XMasFiles').iterdir()) == []
     assert (root / 'VGMPlay' / 'Makefile').exists()
     build_script.assert_no_media(str(root))
 
@@ -251,11 +293,11 @@ class TestSourceOnlyRetrieval:
   @pytest.mark.skipif(
       not os.environ.get('NESMDB_VGMPLAY_TARBALL'),
       reason='set $NESMDB_VGMPLAY_TARBALL to check the real pinned archive')
-  def test_real_tarball_contains_exactly_the_known_recordings(self,
-                                                              build_script):
+  def test_real_tarball_contains_exactly_the_known_assets(self, build_script):
     """Guards against the pin acquiring new musical material unnoticed."""
     import tarfile
     with tarfile.open(os.environ['NESMDB_VGMPLAY_TARBALL'], 'r:gz') as tf:
-      media = {m.name.split('/', 1)[1]: m.size
-               for m in tf.getmembers() if build_script.is_media(m.name)}
-    assert media == self.BUNDLED
+      found = {m.name.split('/', 1)[1]: m.size for m in tf.getmembers()
+               if m.isfile() and (build_script.is_excluded(m.name)
+                                  or build_script.is_media(m.name))}
+    assert found == self.BUNDLED

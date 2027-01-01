@@ -422,14 +422,26 @@ GCC 7.3.1 (pre-`-fno-common`, pre-C23) and GCC 16 (both defaults changed):
    constants it needs, because macOS has no `<linux/soundcard.h>`. See
    [`QUALIFICATION_MACOS.md`](QUALIFICATION_MACOS.md) §4.
 
-### Pinning
+### Pinning and source-only retrieval
 
-The release tarball is fetched by tag and verified against a recorded
-SHA-256 (`769a8d50…b552e`). A mismatch aborts the build rather than
-proceeding. Because GitHub generates release tarballs on demand, a
-`--git-rev` fallback pins by commit instead. `--src-tree` and `--source`
-accept an already-obtained copy for offline or air-gapped builds. An
-unpinned clone of the default branch — PR #14's approach — is never used.
+The default retrieval is a partial, sparse `git fetch` of the immutable
+commit `7e5808f659bef284a10cdaf7c420282c342f428e` — the commit the `0.40.8`
+tag names, recorded as a SHA because a tag is a mutable reference while a
+commit id *is* the content. The fetched HEAD is verified against that pin and
+a mismatch aborts.
+
+The same mechanism enforces source-only retrieval. `--filter=blob:none`
+defers blob transfer and a sparse-checkout excludes `/VGMPlay/XMasFiles/`,
+the directory of eight bundled sample recordings, so their bytes are never
+requested — proven afterwards under `GIT_NO_LAZY_FETCH=1`. See
+[`QUALIFICATION.md`](QUALIFICATION.md) §4.
+
+`--tarball` (and `--source`) fetch the release archive instead, verified
+against SHA-256 `769a8d50…b552e`; because a tarball is one opaque stream that
+path transfers the recordings before they can be excluded, then drops them at
+extraction. `--src-tree` accepts an already-obtained tree for offline or
+air-gapped builds. An unpinned clone of the default branch — PR #14's
+approach — is never used.
 
 Note the repository was renamed to `vgmrips/vgmplay-legacy` after 0.40.8, so
 the extracted directory is `vgmplay-legacy-0.40.8/`.
@@ -464,7 +476,7 @@ subprocess with an empty `$PATH` and no environment variables.
 ## 7. Testing
 
 `nose` is gone (it does not run on Python 3.10+). The suite is pytest,
-**511 tests**, and is self-contained: `tests/synth.py` assembles VGM 1.61
+**595 tests**, and is self-contained: `tests/synth.py` assembles VGM 1.61
 files from the file-format specification and the APU register map,
 independently of `nesmdb`, so a bug in the library cannot be masked by the
 fixture. No corpus download and no bundled music is required.
