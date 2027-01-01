@@ -188,11 +188,11 @@ package on both qualified platforms; the optional `[eval]` extra needed by
 platform-specific — present for macOS arm64, absent for Linux x86_64 at the
 time of testing. Python 2 is no longer supported.
 
-Qualified platforms: **Linux** (primary) and **macOS on Apple silicon**.
-Windows is **known failing in CI and not qualified** — the failure is in the
-test harness rather than the library, but that has not been confirmed, so no
-Windows claim is made either way. Details and the full matrix are in
-[docs/QUALIFICATION.md](docs/QUALIFICATION.md).
+Qualified platforms: **Linux** (primary) and **macOS on Apple silicon**, both
+green in CI. Windows is **known failing in CI and not qualified** — the
+failure is most likely in the test harness rather than the library, but that
+has not been confirmed, so no Windows claim is made either way. Details and
+the full matrix are in [docs/QUALIFICATION.md](docs/QUALIFICATION.md).
 
 ### Installation
 

@@ -140,17 +140,17 @@ pre-release's mistake.
 | OS | Python package | Native renderer | How verified |
 |---|---|---|---|
 | **Linux** (primary) | **qualified** | **qualified** | full suite on 4 interpreters, wheel + sdist + editable, renderer built from source and rendering verified |
-| macOS | **qualified** (NESMDB-002) | **qualified** (NESMDB-002), after a build-script fix | macOS 26.7.4, Apple M3 Pro, Apple clang 21; see [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md). The PR #11 patches alone did **not** build |
+| macOS ARM64 | **qualified** (NESMDB-002 + hosted CI) | **qualified** (NESMDB-002 + hosted CI), after a build-script fix | macOS 26.7.4 / Apple M3 Pro / Apple clang 21, plus `macos / native renderer` in run 53081663456 (35 passed, 12 librosa skips). See [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md). The PR #11 patches alone did **not** build |
 | Windows | **known failing, deferred** | **not supported** | Both `windows-latest` CI jobs exit 1, on v0.2.1 and on v0.2.0 before it. Remediation is deferred by decision; the jobs are informational and cannot gate a release. See §8 |
 
 Linux is the primary qualification platform, as required.
 
-**CI has since run, and it changes this picture — see §8.** The Windows jobs
-executed and **failed**; the macOS jobs were never assigned a runner. macOS is
-qualified by the NESMDB-002 work on real hardware, not by CI. Windows is
-*known failing*, not merely untested, and its remediation is deferred: the
-`other-platforms` and `renderer-macos` jobs are marked `continue-on-error`
-and are informational only, so neither gates a release.
+**See §8 for what CI has established.** As of run 53081663456 the gate jobs
+pass and a hosted macOS ARM64 runner was finally allocated, so macOS is
+qualified by CI as well as by hardware. The Windows jobs have failed in every
+run; Windows is *known failing*, not merely untested, and its remediation is
+deferred. The `other-platforms` and `renderer-macos` jobs are marked
+`continue-on-error` and are informational only, so neither gates a release.
 
 **Python compatibility and renderer availability are independent.** A
 missing or unbuildable renderer affects only `vgm_to_wav` and
@@ -413,9 +413,9 @@ Reported explicitly rather than implied:
   to cross-check against.
 * **Windows, at all** — see §8. The `other-platforms` jobs failed; the cause
   is not yet established from the logs.
-* **The macOS CI jobs** — defined, triggered, but never assigned a hosted
-  runner, so they have produced no result. macOS evidence comes from
-  NESMDB-002 hardware runs instead.
+* ~~**The macOS CI jobs**~~ — resolved. A hosted ARM64 runner was allocated in
+  run 53081663456 and the native renderer job passed (35 passed, 12 librosa
+  skips). Intel macOS hardware remains untested.
 
 ---
 
@@ -509,6 +509,38 @@ assertion step's exact shell reports *checkout contains no musical assets*.
 The same shell against the full tree still finds the mp3 — the failure the run
 reported.
 
+### Run 53081663456 — green, and the first macOS evidence from CI
+
+Run [53081663456](https://github.com/uestraven/nesmdb/actions/runs/53081663456)
+on commit `f8e817e` concluded **Success**.
+
+| Job | Result |
+|---|---|
+| `linux / py3.12`, `py3.13`, `py3.14` | pass (gate) |
+| `linux / py3.12 / minimum dependencies` | pass (gate) |
+| `sdist / wheel / editable` | pass (gate) |
+| `macos / native renderer` | **pass — 35 passed, 12 skipped** (informational) |
+| `macos-latest / py3.12`, `py3.14` | pass (informational) |
+| `windows-latest / py3.12`, `py3.14` | **fail, exit code 1** (informational) |
+
+Eight of ten jobs passed. The run is green because the two Windows failures
+are `continue-on-error` and therefore cannot gate it — which is the disposition
+recorded below, working as intended, not a claim that Windows passed.
+
+Two things this run settled:
+
+* **The checkout assertion is fixed.** All ten jobs previously failed at that
+  step in run 53079473344; none did here.
+* **A hosted macOS ARM64 runner was finally allocated.** Every earlier attempt
+  was abandoned by GitHub's allocator. The `macos / native renderer` job built
+  `vgm2wav` through the default source-only retrieval path and ran
+  `tests/test_render_native.py`: 35 passed, 12 skipped. The 12 skips are the
+  librosa-dependent `TestCycleDistance` tests — that job installs `.[dev]`
+  without `[eval]`, so they skip by design. macOS is therefore now qualified by
+  CI as well as by hardware, and the targeted verification that was
+  outstanding is closed. See
+  [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md) §4a.
+
 ### Disposition
 
 **Windows qualification is deferred, by decision, and no remediation was
@@ -521,6 +553,9 @@ attempted.** The consequences are made explicit rather than left implicit:
   gates. A red release build means one of those failed.
 * v0.2.1 is a **Linux and macOS ARM64** release candidate. Windows is
   neither qualified nor claimed, and the failure is recorded here as a known
-  limitation with its candidate causes, not as an open action.
+  limitation with its candidate causes, not as an open action. It has now
+  failed in three runs (the modernize/python3 run at `c59e23b`, and runs
+  53064953857 and 53081663456), consistently with exit code 1.
+* macOS is qualified by hardware **and**, as of run 53081663456, by hosted CI.
 * The two suspected causes remain unconfirmed because the job log was never
   read. That is stated as unknown, not inferred.

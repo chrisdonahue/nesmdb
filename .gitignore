@@ -6,3 +6,6 @@ dist/
 .venv*/
 .pytest_cache/
 nesmdb/vgm2wav
+
+# Local PR drafting scratch, deliberately untracked.
+/PR_BODY.md
