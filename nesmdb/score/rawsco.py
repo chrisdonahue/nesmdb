@@ -1,7 +1,15 @@
-from collections import defaultdict, Counter
+"""NDF <-> rawsco (raw score).
+
+A rawsco is ``(clock, rate, nsamps, score)`` where ``score`` is a
+``(nsamps, 4, 4) uint8`` array: one row per 44.1 kHz sample, four channels
+(p1, p2, tr, no), and four per-channel fields.  ``ndf_to_rawsco`` obtains
+it by emulating the APU's frame counter, length counters, envelopes and
+sweep units sample by sample.
+"""
+
+from collections import defaultdict
 
 import numpy as np
-from scipy.stats import mode
 
 import nesmdb.apu
 
@@ -82,7 +90,7 @@ def ndf_to_rawsco(ndf):
     ch_to_stimer[ch] = ch_to_timer[ch] + shifted
 
   # Extract musical transcript by emulating APU
-  for samp in xrange(nsamps):
+  for samp in range(nsamps):
     # Frame counter (in between samples)
     quarter_frame = False
     half_frame = False
@@ -285,9 +293,15 @@ def rawsco_to_ndf(rawsco):
   last_no_np = 0
   last_no_nl = 0
 
-  for i in xrange(max_i):
+  for i in range(max_i):
     for j, ch in enumerate(['p1', 'p2']):
-      th, tl, volume, du = score[i, j]
+      # NOTE: cast out of numpy.uint8 before any arithmetic.  Under NumPy 1.x
+      # value-based casting promoted `uint8 << 8` to int64; under NumPy 2
+      # (NEP 50) it stays uint8, so the 11-bit timer silently truncated to
+      # its low byte and channel on/off detection broke for every timer that
+      # is a multiple of 256.  These also keep NDF payloads plain ints, so
+      # the text and pickle representations do not vary with NumPy version.
+      th, tl, volume, du = (int(v) for v in score[i, j])
       timer = (th << 8) + tl
       last_timer = ch_to_last_timer[ch]
 
@@ -318,7 +332,7 @@ def rawsco_to_ndf(rawsco):
 
     j = 2
     ch = 'tr'
-    th, tl, _, _ = score[i, j]
+    th, tl, _, _ = (int(v) for v in score[i, j])
     timer = (th << 8) + tl
     last_timer = ch_to_last_timer[ch]
     if last_timer == 0 and timer != 0:
@@ -332,10 +346,13 @@ def rawsco_to_ndf(rawsco):
 
     j = 3
     ch = 'no'
-    _, np, volume, nl = score[i, j]
-    if last_no_np == 0 and np != 0:
+    # NOTE: renamed from `np` -- the original shadowed the numpy import with
+    # the noise period, and `16 - np` on a numpy.uint8 raises an overflow
+    # RuntimeWarning under NumPy 2 whenever the period exceeds 16.
+    _, no_period, volume, nl = (int(v) for v in score[i, j])
+    if last_no_np == 0 and no_period != 0:
       ndf.append(('apu', 'ch', ch, 1, 0, 0))
-    elif last_no_np != 0 and np == 0:
+    elif last_no_np != 0 and no_period == 0:
       ndf.append(('apu', 'ch', ch, 0, 0, 0))
     if volume > 0 and volume != ch_to_last_volume[ch]:
       ndf.append(('apu', ch, 'vo', volume, 0, 0))
@@ -343,10 +360,10 @@ def rawsco_to_ndf(rawsco):
     if nl != last_no_nl:
       ndf.append(('apu', ch, 'nl', nl, 0, 2))
       last_no_nl = nl
-    if np > 0 and np != last_no_np:
-      ndf.append(('apu', ch, 'np', 16 - np, 0, 2))
+    if no_period > 0 and no_period != last_no_np:
+      ndf.append(('apu', ch, 'np', 16 - no_period, 0, 2))
       ndf.append(('apu', ch, 'll', 0, 0, 3))
-    last_no_np = np
+    last_no_np = no_period
 
     if ar:
       wait_amt = 1

@@ -1,3 +1,11 @@
+"""exprsco <-> blndsco (blended score).
+
+A blndsco is ``(rate, nsamps, score)`` where ``score`` is a list with one
+sorted list of active MIDI notes per frame, blending p1/p2/tr into a single
+voice and dropping velocity, timbre and the noise channel.  The conversion
+is intentionally lossy.
+"""
+
 import numpy as np
 
 
@@ -5,9 +13,9 @@ def exprsco_to_blndsco(exprsco):
   rate, nsamps, score = exprsco
 
   blndsco = []
-  for i in xrange(score.shape[0]):
+  for i in range(score.shape[0]):
     score_slice = list(score[i, :3, 0])
-    score_slice = sorted(filter(lambda x: x > 0, score_slice))
+    score_slice = sorted([x for x in score_slice if x > 0])
     blndsco.append(score_slice)
 
   return (rate, nsamps, blndsco)

@@ -1,5 +1,14 @@
+"""Textual (CSV-ish) representation of NDR / NDF command lists.
+
+One command per line, fields joined by commas.  ``ram`` commands carry a
+binary payload and are therefore dropped on the way out -- the text format
+is pure text by construction.
+"""
+
+
 def nd_to_txt(nd):
-  txt = filter(lambda c: c[0] != 'ram', nd)
+  """Serialize an NDR or NDF command list to ``str``."""
+  txt = [c for c in nd if c[0] != 'ram']
   txt = [','.join([str(f) for f in c]) for c in txt]
   txt = '\n'.join(txt)
 
@@ -7,6 +16,7 @@ def nd_to_txt(nd):
 
 
 def txt_to_nd(txt):
+  """Parse the text representation back into a command list."""
   txt = [l.strip() for l in txt.splitlines()]
 
   nd = []

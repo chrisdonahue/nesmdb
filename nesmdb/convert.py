@@ -1,25 +1,32 @@
-import cPickle as pickle
+"""High-level conversion functions and the ``nesmdb_convert`` CLI.
+
+Every public function here keeps the signature it had in NES-MDB 0.1.x.
+"""
+
 import os
 
 import numpy as np
 from scipy.io.wavfile import write as wavwrite
-from scipy.misc import imsave as imwrite
 
-import nesmdb.vgm
 import nesmdb.score
+import nesmdb.vgm
+from nesmdb import serialize
+from nesmdb._cli import expand_globs
 
 
 def _verify_type(fp, expected):
+  """Raise ``ValueError`` unless ``fp`` ends with the ``expected`` extensions.
+
+  NOTE: upstream raised a bare ``Exception``; ``ValueError`` is a subclass-
+  compatible refinement for callers that catch ``Exception``.
+  """
   fn = os.path.basename(fp)
   num_ext = expected.count('.')
-  failed = False
 
-  try:
-    fp_exts = fn.rsplit('.', num_ext)[-num_ext:]
-    expected_exts = expected.rsplit('.', num_ext)[-num_ext:]
-    assert fp_exts == expected_exts
-  except:
-    raise Exception('Expected {} filetype; specified {}'.format(expected, fp))
+  fp_exts = fn.rsplit('.', num_ext)[-num_ext:]
+  expected_exts = expected.rsplit('.', num_ext)[-num_ext:]
+  if fp_exts != expected_exts:
+    raise ValueError('Expected {} filetype; specified {}'.format(expected, fp))
 
 
 # VGM Simplifiers
@@ -197,15 +204,17 @@ def blndsco_to_wav(blndsco):
   return wav
 
 
-def main():
+def main(argv=None):
+  """``nesmdb_convert`` entry point. Returns a process exit code."""
   import argparse
-  import os
   import sys
   import traceback
 
   from tqdm import tqdm
 
-  parser = argparse.ArgumentParser()
+  parser = argparse.ArgumentParser(
+      prog='nesmdb_convert',
+      description='Convert between NES-MDB representations.')
 
   conversion_to_types = {
       # VGM simplifiers
@@ -252,7 +261,7 @@ def main():
       'midi_to_wav': ['midi_to_wav_rate'],
   }
 
-  parser.add_argument('conversion', type=str, choices=conversion_to_types.keys())
+  parser.add_argument('conversion', type=str, choices=sorted(conversion_to_types))
   parser.add_argument('fps', type=str, nargs='+')
   parser.add_argument('--out_dir', type=str)
   parser.add_argument('--skip_verify', action='store_true', dest='skip_verify')
@@ -279,13 +288,14 @@ def main():
       ndf_to_exprsco_rate=None,
       midi_to_wav_rate=None)
 
-  args = parser.parse_args()
+  args = parser.parse_args(argv)
 
   in_type, out_type = conversion_to_types[args.conversion]
-  fps = args.fps
+  fps = expand_globs(args.fps)
 
   if len(fps) > 1 and args.out_dir is None:
-    raise Exception('Must specify output directory for batch mode')
+    print('Must specify --out_dir for batch mode', file=sys.stderr)
+    return 1
 
   if len(fps) == 1 and args.out_dir is None:
     out_fps = [fps[0].replace(in_type, out_type)]
@@ -294,20 +304,27 @@ def main():
     out_fps = [os.path.join(args.out_dir, fn) for fn in out_fns]
 
     if os.path.exists(args.out_dir):
-      print 'WARNING: Output directory {} already exists'.format(args.out_dir)
+      print('WARNING: Output directory {} already exists'.format(args.out_dir),
+            file=sys.stderr)
     else:
       os.makedirs(args.out_dir)
 
-  for in_fp, out_fp in tqdm(zip(fps, out_fps)):
+  nfailed = 0
+  for in_fp, out_fp in tqdm(list(zip(fps, out_fps))):
     if not args.skip_verify:
-      _verify_type(in_fp, in_type)
-      _verify_type(out_fp, out_type)
+      try:
+        _verify_type(in_fp, in_type)
+        _verify_type(out_fp, out_type)
+      except ValueError as e:
+        print('{}'.format(e), file=sys.stderr)
+        return 1
 
     # Load input file
     in_ext = in_type.split('.')[-1]
     if in_ext == 'pkl':
+      # SECURITY: unpickling runs arbitrary code; see nesmdb.serialize.
       with open(in_fp, 'rb') as f:
-        in_file = pickle.load(f)
+        in_file = serialize.load(f)
     elif in_ext in ['mid', 'vgm']:
       with open(in_fp, 'rb') as f:
         in_file = f.read()
@@ -323,9 +340,10 @@ def main():
 
     try:
       out_file = globals()[args.conversion](in_file, **kwargs)
-    except:
-      print '-' * 80
-      print in_fp
+    except Exception:
+      nfailed += 1
+      print('-' * 80, file=sys.stderr)
+      print(in_fp, file=sys.stderr)
       traceback.print_exc()
       continue
 
@@ -333,7 +351,7 @@ def main():
     out_ext = out_type.split('.')[-1]
     if out_ext == 'pkl':
       with open(out_fp, 'wb') as f:
-        pickle.dump(out_file, f)
+        serialize.dump(out_file, f)
     elif out_ext in ['mid', 'vgm']:
       with open(out_fp, 'wb') as f:
         f.write(out_file)
@@ -349,6 +367,9 @@ def main():
     else:
       raise NotImplementedError('Output extension .{} not recognized'.format(out_ext))
 
+  return 1 if nfailed else 0
+
 
 if __name__ == '__main__':
-  main()
+  import sys as _sys
+  _sys.exit(main())

@@ -8,9 +8,22 @@ The NES Music Database
   - [Language modeling format](#language-modeling-format)
 - [`nesmdb` Python package](#nesmdb-package-information)
   - [Installation](#installation)
+  - [Native renderer](#native-renderer)
   - [Render audio](#rendering-audio)
+  - [Testing](#testing)
 - [NES synthesizer primer](#nes-synthesizer-primer)
 - [Attribution](#attribution)
+
+> **Python 3 modernization.** This tree is a Python 3 port of
+> [chrisdonahue/nesmdb](https://github.com/chrisdonahue/nesmdb) at commit
+> [`7cef485`](https://github.com/chrisdonahue/nesmdb/commit/7cef4858ddfc1cd986583e6083f138800cbcf0cd).
+> Conversion behaviour, public function signatures, serialized schemas and
+> the `nesmdb_convert` CLI are unchanged; Python 2 support is dropped.
+> See [docs/MIGRATION.md](docs/MIGRATION.md) for what changed and why,
+> [docs/QUALIFICATION.md](docs/QUALIFICATION.md) for the tested Python,
+> dependency and OS matrix, and
+> [docs/PR_ASSESSMENT.md](docs/PR_ASSESSMENT.md) for the review of the
+> earlier community porting attempts.
 
 The Nintendo Entertainment System Music Database (NES-MDB) is a dataset intended for building automatic music composition systems for the NES audio synthesizer ([paper](https://arxiv.org/abs/1806.04278)). The NES synthesizer has highly constrained compositional parameters which are well-suited to a wide variety of current machine learning techniques. The synthesizer is typically programmed in [assembly](https://wiki.nesdev.com/w/index.php/APU), but we parse the assembly into straightforward formats that are more suitable for machine learning.
 
@@ -167,11 +180,97 @@ The aforementioned formats are derived from the [VGM format](http://vgmrips.net/
 
 ## `nesmdb` Package Information
 
-`nesmdb` is a Python 2 (support for Python 3 forthcoming) package which can render your generated music through an emulation of the NES synthesizer. Additionally, it can convert between dataset formats or convert new VGM files into the existing formats.
+`nesmdb` is a Python package which can render your generated music through an emulation of the NES synthesizer. Additionally, it can convert between dataset formats or convert new VGM files into the existing formats.
+
+Supported Python versions: **3.12, 3.13 and 3.14**. Python 3.15 runs the core
+package where it was tried; the optional `[eval]` extra needed by
+`nesmdb.cycle.vgm_dist` depends on numba, whose 3.15 wheel availability is
+platform-specific — present for macOS arm64, absent for Linux x86_64 at the
+time of testing. Python 2 is no longer supported.
+
+Qualified platforms: **Linux** (primary), **macOS on Apple silicon** and
+**Windows 11 x64**, including the native renderer on all three. Details are in
+[docs/QUALIFICATION.md](docs/QUALIFICATION.md),
+[docs/QUALIFICATION_MACOS.md](docs/QUALIFICATION_MACOS.md) and
+[docs/QUALIFICATION_WINDOWS.md](docs/QUALIFICATION_WINDOWS.md).
 
 ### Installation
 
-To install `nesmdb`, simply type `pip install nesmdb`. This script will download, compile, and install [VGMPlay](https://github.com/vgmrips/vgmplay) to render NES audio. Currently only tested on Ubuntu 16.04 LTS; please open an issue if build fails.
+```sh
+pip install .                 # regular install
+pip install -e .              # editable install
+pip install '.[eval]'         # + librosa, for nesmdb.cycle.vgm_dist
+pip install '.[dev]'          # + pytest and build, for running the tests
+```
+
+Installing the Python package **never downloads or compiles anything native**.
+Audio rendering needs a separate `vgm2wav` binary; see below. Everything
+else -- every format conversion, the MIDI import/export, the CLI -- works
+without it.
+
+To build distribution artifacts:
+
+```sh
+python -m build               # writes dist/nesmdb-*.whl and dist/nesmdb-*.tar.gz
+```
+
+### Native renderer
+
+Rendering audio shells out to `vgm2wav`, a small driver built from
+[VGMPlay](https://github.com/vgmrips/vgmplay-legacy)'s NES APU emulation.
+Build it from the pinned, checksum-verified VGMPlay 0.40.8 source:
+
+```sh
+python scripts/build_vgm2wav.py --out-dir build/renderer
+export NESMDB_VGM2WAV="$PWD/build/renderer/vgm2wav"
+```
+
+The script needs `git`, a C toolchain and zlib headers
+(`apt install build-essential zlib1g-dev` on Debian/Ubuntu; on macOS the
+Xcode Command Line Tools provide all three).
+
+On Windows, install [MSYS2](https://www.msys2.org/) and, in its shell, run
+`pacman -S make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-zlib`. Then,
+in PowerShell:
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;C:\msys64\usr\bin;$env:PATH"   # build only
+python scripts\build_vgm2wav.py --out-dir build\renderer
+$env:NESMDB_VGM2WAV = "$PWD\build\renderer\vgm2wav.exe"
+```
+
+The result is a native `vgm2wav.exe` that needs nothing from MSYS2 once built.
+
+It fetches the immutable commit `7e5808f6` — the one the VGMPlay `0.40.8`
+tag names — as a partial, sparse checkout, and verifies the fetched HEAD
+against that pin. It never clones an unpinned branch. The sparse rules
+exclude `VGMPlay/XMasFiles/`, eight bundled sample recordings that are not
+needed to build anything, so their bytes are never fetched at all. Pass
+`--source PATH` to build from a release archive you already hold; the script
+never downloads one. Building needs git 2.22 or newer, and refuses to fetch
+below that rather than falling back to a full transfer. Portability patches
+and the full rationale are in [docs/MIGRATION.md](docs/MIGRATION.md).
+
+`nesmdb` locates the renderer in this order, first hit wins:
+
+1. an explicit argument: `nesmdb.vgm.vgm_to_wav(vgm, renderer='/path/to/vgm2wav')`
+2. a process-wide override: `nesmdb.renderer.set_renderer('/path/to/vgm2wav')`
+3. `$NESMDB_VGM2WAV`
+4. `$VGMTOWAV` (the variable the original package documented; still honoured)
+5. `vgm2wav` sitting next to the installed `nesmdb` package (the legacy layout)
+6. `vgm2wav` on `$PATH`
+
+On Windows, read `vgm2wav` as `vgm2wav.exe`; a configured path may leave the
+`.exe` off.
+
+A configured-but-unusable path is reported rather than skipped, so a typo
+surfaces instead of silently selecting a different binary. To see what
+discovery currently resolves to:
+
+```py
+import nesmdb.renderer
+print(nesmdb.renderer.describe_discovery())
+```
 
 ### Rendering audio
 
@@ -191,20 +290,25 @@ wav = midi_to_wav(mid, midi_to_wav_rate=100)
 #### Scores (expressive, separated, blended)
 
 ```py
-import pickle
+from nesmdb import serialize
 from nesmdb.convert import exprsco_to_wav
 with open('train/297_SkyKid_00_01StartMusicBGMIntroBGM.exprsco.pkl', 'rb') as f:
-  exprsco = pickle.load(f)
+  exprsco = serialize.load(f)
 wav = exprsco_to_wav(exprsco)
 ```
+
+`nesmdb.serialize.load` is a thin wrapper over `pickle.load` that also reads
+pickles written by the original Python 2 package. **Unpickling executes
+arbitrary code: only load `.pkl` files you trust.** See the
+[`nesmdb.serialize`](nesmdb/serialize.py) docstring.
 
 #### Language modeling
 
 ```py
-import pickle
+from nesmdb import serialize
 from nesmdb.convert import nlm_to_wav
 with open('train/297_SkyKid_00_01StartMusicBGMIntroBGM.nlm.pkl', 'rb') as f:
-  nlm = pickle.load(f)
+  nlm = serialize.load(f)
 wav = nlm_to_wav(nlm)
 ```
 
@@ -219,7 +323,7 @@ wav = vgm_to_wav(vgm)
 
 #### Batch rendering
 
-Use the following commands to convert a batch of files to WAVs from the command line. If you're converting a single file, you can remove the `--out_dir` argument
+Use the following commands to convert a batch of files to WAVs from the command line. If you're converting a single file, you can remove the `--out_dir` argument. Wildcards work in PowerShell and `cmd` too.
 
 - MIDI: `nesmdb_convert midi_to_wav --out_dir wav --midi_to_wav_rate 100 *.mid`
 - Expressive score: `nesmdb_convert exprsco_to_wav --out_dir wav *.exprsco.pkl`
@@ -230,11 +334,42 @@ Use the following commands to convert a batch of files to WAVs from the command 
 
 ### Ingesting new VGM files
 
-TODO
+A VGM file from outside the corpus usually contains commands NES-MDB does not
+model (DMC writes, expansion-chip writes, data blocks). Run it through
+`vgm_simplify` first, which strips them and repairs the header, and only then
+parse it:
 
-### Testing new formats
+```py
+from nesmdb.vgm import vgm_simplify, vgm_to_ndr
+with open('new_song.vgm', 'rb') as f:
+  vgm = f.read()
+simple, n_deleted = vgm_simplify(vgm)   # nodm=True by default
+ndr = vgm_to_ndr(simple)
+```
 
-TODO
+Only VGM version 1.61 with a single NES APU is supported, at the NTSC
+(1789772 / 1789773 Hz) or PAL (1662607 Hz) clock rates. Files using the
+Famicom Disk System or two APUs are rejected with a clear error.
+
+Equivalently from the command line:
+
+```sh
+nesmdb_convert vgm_simplify --out_dir simple *.vgm
+nesmdb_convert vgm_to_ndr   --out_dir ndr    simple/*.simp.vgm
+```
+
+### Testing
+
+```sh
+pip install '.[dev]'
+pytest
+```
+
+The suite is self-contained: every fixture is a synthetic VGM assembled from
+the file-format specification in [`tests/synth.py`](tests/synth.py), so no
+dataset download and no bundled music is required. Tests that need the native
+renderer skip automatically when none is found; set `$NESMDB_VGM2WAV` to run
+them.
 
 ## NES Synthesizer Primer
 
@@ -295,6 +430,11 @@ Below is a high-level description of the 38 functions in the NLM format. This is
 ```
 
 ## Attribution
+
+NES-MDB was created by Chris Donahue, Huanru Henry Mao and Julian McAuley, and
+is distributed under the MIT License (see [LICENSE.txt](LICENSE.txt) and
+[NOTICE](NOTICE)). This tree preserves that authorship and licence; the
+Python 3 modernization changes no copyright.
 
 If you use this dataset or code in your research, cite [our paper](https://arxiv.org/abs/1806.04278) via the following BibTeX
 

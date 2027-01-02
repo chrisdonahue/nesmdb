@@ -1,14 +1,23 @@
-import distutils.spawn
+"""WAV rendering via the native ``vgm2wav`` renderer.
+
+Importing this module never requires the renderer to be present; discovery
+happens per call.  See :mod:`nesmdb.renderer`.
+"""
+
 import os
 import subprocess
-import pkg_resources
 import tempfile
 
 import numpy as np
 from scipy.io.wavfile import read as wavread, write as wavwrite
 
+from nesmdb.renderer import RendererNotFound, find_renderer
+
+__all__ = ['vgm_to_wav', 'load_vgmwav', 'save_vgmwav', 'RendererNotFound']
+
 
 def load_vgmwav(wav_fp):
+  """Read a 44.1 kHz WAV file and return mono ``float32`` in ``[-1, 1]``."""
   fs, wav = wavread(wav_fp)
   assert fs == 44100
   if wav.ndim == 2:
@@ -19,60 +28,65 @@ def load_vgmwav(wav_fp):
 
 
 def save_vgmwav(wav_fp, wav):
-  wav *= 32767.
+  """Write mono float audio to a 16-bit 44.1 kHz WAV file."""
+  # NOTE: the original multiplied in place, mutating the caller's array.
+  # The bytes written are identical; only the side effect is gone.
+  wav = wav * 32767.
   wav = np.clip(wav, -32768., 32767.)
   wav = wav.astype(np.int16)
   wavwrite(wav_fp, 44100, wav)
 
 
-def vgm_to_wav(vgm):
-  # Try to get binary fp from build dir
-  bin_fp = None
-  try:
-    import nesmdb
-    import inspect
-    bin_dir = os.path.dirname(inspect.getfile(nesmdb))
-    bin_fp = os.path.join(bin_dir, 'vgm2wav')
-  except:
-    pass
+def vgm_to_wav(vgm, renderer=None):
+  """Render VGM ``bytes`` to mono ``float32`` audio at 44.1 kHz.
 
-  # Try to get binary fp at ${VGMTOWAV}
-  try:
-    env_var = os.environ['VGMTOWAV']
-    bin_fp = env_var
-  except:
-    pass
+  ``renderer`` optionally names the ``vgm2wav`` executable to use; by
+  default it is discovered as described in :mod:`nesmdb.renderer`.
 
-  # Make sure it is accessible
-  if bin_fp is not None:
-    if not (os.path.isfile(bin_fp) and os.access(bin_fp, os.X_OK)):
-      raise Exception('vgm2wav should be at \'{}\' but it does not exist or is not executable'.format(bin_fp))
+  Raises :class:`nesmdb.renderer.RendererNotFound` if no renderer is
+  available, and ``RuntimeError`` if the renderer fails.
+  """
+  bin_fp = find_renderer(renderer)
 
-  # Try finding it on global path otherwise
-  if bin_fp is None:
-    bin_fp = distutils.spawn.find_executable('vgm2wav')
+  # NOTE: a TemporaryDirectory is used rather than NamedTemporaryFile because
+  # Windows forbids a second open handle on an already-open temporary file,
+  # and the renderer needs to open both paths itself.
+  with tempfile.TemporaryDirectory(prefix='nesmdb-') as tmp_dir:
+    vgm_fp = os.path.join(tmp_dir, 'in.vgm')
+    wav_fp = os.path.join(tmp_dir, 'out.wav')
 
-  # Ensure vgm2wav was found
-  if bin_fp is None:
-    raise Exception('Could not find vgm2wav executable. Please set $VGMTOWAV environment variable')
+    with open(vgm_fp, 'wb') as f:
+      f.write(vgm)
 
-  vf = tempfile.NamedTemporaryFile('wb')
-  wf = tempfile.NamedTemporaryFile('rb')
+    # NOTE: argument list, not a split() of a format string, so that paths
+    # containing spaces survive.
+    args, cwd = [bin_fp, '--loop-count', '1', vgm_fp, wav_fp], None
+    if os.name == 'nt':
+      # VGMPlay opens files through the ANSI code page, so it cannot reach a
+      # temporary directory whose path has characters outside it (e.g. a
+      # Japanese user name on an English system). Python's process creation is
+      # Unicode throughout: start the renderer inside the directory and pass
+      # bare file names.
+      args = [os.path.abspath(bin_fp), '--loop-count', '1',
+              os.path.basename(vgm_fp), os.path.basename(wav_fp)]
+      cwd = tmp_dir
+    proc = subprocess.run(
+        args,
+        cwd=cwd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+      code = str(proc.returncode)
+      if os.name == 'nt' and proc.returncode > 0xffff:
+        # A crash: show the NTSTATUS the way Windows documents it.
+        code += ' (0x{:08X})'.format(proc.returncode)
+      raise RuntimeError(
+          'Invalid return code {} from {}: {}'.format(
+              code, bin_fp,
+              proc.stderr.decode('utf-8', 'replace').strip()))
 
-  vf.write(vgm)
-  vf.seek(0)
+    if not os.path.isfile(wav_fp):
+      raise RuntimeError(
+          '{} exited cleanly but wrote no output'.format(bin_fp))
 
-  res = subprocess.call('{} --loop-count 1 {} {}'.format(bin_fp, vf.name, wf.name).split())
-  if res > 0:
-    vf.close()
-    wf.close()
-    raise Exception('Invalid return code {} from vgm2wav'.format(res))
-
-  vf.close()
-
-  wf.seek(0)
-  wav = load_vgmwav(wf.name)
-
-  wf.close()
-
-  return wav
+    return load_vgmwav(wav_fp)

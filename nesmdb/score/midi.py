@@ -1,12 +1,27 @@
-from collections import defaultdict
-import numpy as np
+"""exprsco <-> NES-MDB MIDI.
+
+The MIDI contract is exactly the one the original package defined and is
+not extended here: four named instruments (``p1``, ``p2``, ``tr``, ``no``;
+``no`` is a drum track), note velocity carried both on note-on and on
+CC 11, timbre on CC 12, and a sentinel 1/1 time signature change marking
+the end of the song so that the sample count survives the round trip.
+"""
+
+import os
 import tempfile
+from collections import defaultdict
+
+import numpy as np
 
 
 def exprsco_to_midi(exprsco):
+  """Render an exprsco to MIDI file ``bytes``."""
   import pretty_midi
 
   rate, nsamps, exprsco = exprsco
+  # NOTE: copied because the triangle velocity fix-up below writes through
+  # the numpy view returned by np.split; upstream mutated the caller's array.
+  exprsco = np.array(exprsco, copy=True)
 
   # Create MIDI instruments
   p1_prog = pretty_midi.instrument_name_to_program('Lead 1 (square)')
@@ -60,7 +75,7 @@ def exprsco_to_midi(exprsco):
       note_ends.append(s + 1)
 
     assert len(note_starts) == len(note_ends)
-    notes[i] = zip(note_starts, note_ends)
+    notes[i] = list(zip(note_starts, note_ends))
     ccs[i] = ch_ccs
 
   # Add notes to MIDI instruments
@@ -68,11 +83,14 @@ def exprsco_to_midi(exprsco):
     for (start_samp, note, velocity), end_samp in notes[i]:
       assert end_samp > start_samp
       start_t, end_t = start_samp / 44100., end_samp / 44100.
-      note = pretty_midi.Note(velocity=velocity, pitch=note, start=start_t, end=end_t)
+      # NOTE: int() because these come out of a uint8 array and mido rejects
+      # numpy integer types when packing MIDI messages.
+      note = pretty_midi.Note(
+          velocity=int(velocity), pitch=int(note), start=start_t, end=end_t)
       ins.notes.append(note)
 
     for samp, cc_num, arg in ccs[i]:
-      cc = pretty_midi.ControlChange(cc_num, arg, samp / 44100.)
+      cc = pretty_midi.ControlChange(int(cc_num), int(arg), samp / 44100.)
       ins.control_changes.append(cc)
 
   # Add instruments to MIDI file
@@ -84,23 +102,28 @@ def exprsco_to_midi(exprsco):
   midi.time_signature_changes.append(eos)
 
   # Write/read MIDI file
-  mf = tempfile.NamedTemporaryFile('rb')
-  midi.write(mf.name)
-  midi = mf.read()
-  mf.close()
+  # NOTE: a TemporaryDirectory rather than NamedTemporaryFile, because on
+  # Windows a NamedTemporaryFile cannot be opened a second time by name while
+  # the first handle is still open.
+  with tempfile.TemporaryDirectory(prefix='nesmdb-') as tmp_dir:
+    midi_fp = os.path.join(tmp_dir, 'score.mid')
+    midi.write(midi_fp)
+    with open(midi_fp, 'rb') as f:
+      midi = f.read()
 
   return midi
 
 
 def midi_to_exprsco(midi):
+  """Parse NES-MDB MIDI file ``bytes`` back into an exprsco."""
   import pretty_midi
 
   # Write/read MIDI file
-  mf = tempfile.NamedTemporaryFile('wb')
-  mf.write(midi)
-  mf.seek(0)
-  midi = pretty_midi.PrettyMIDI(mf.name)
-  mf.close()
+  with tempfile.TemporaryDirectory(prefix='nesmdb-') as tmp_dir:
+    midi_fp = os.path.join(tmp_dir, 'score.mid')
+    with open(midi_fp, 'wb') as f:
+      f.write(midi)
+    midi = pretty_midi.PrettyMIDI(midi_fp)
 
   # Recover number of samples from time signature change indicator
   assert len(midi.time_signature_changes) == 2
@@ -140,7 +163,7 @@ def midi_to_exprsco(midi):
     note = 0
     velocity = 0
     timbre = 0
-    for i in xrange(nsamps):
+    for i in range(nsamps):
       for comm in comms[i]:
         if comm[0] == 'note_on':
           note = comm[1]

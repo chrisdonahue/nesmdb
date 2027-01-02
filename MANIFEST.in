@@ -1,0 +1,16 @@
+# Ship everything a source consumer needs to rebuild and re-qualify the
+# package, including the native renderer build script.  No musical data and
+# no VGM fixtures are distributed: the test suite generates its own.
+include LICENSE.txt
+include NOTICE
+include README.md
+include MANIFEST.in
+recursive-include tests *.py
+recursive-include scripts *.py
+recursive-include docs *.md
+recursive-include .github *.yml
+global-exclude *.py[cod]
+global-exclude __pycache__/*
+prune build
+prune dist
+prune static
