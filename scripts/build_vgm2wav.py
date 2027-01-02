@@ -40,6 +40,14 @@ Two patches are applied to the pinned source, both recorded in
    path is given the five constants it needs (``MACOS_OSS_SHIM``). The macOS
    binary therefore links only ``libSystem`` and the system ``libz``.
 
+On Windows the build uses MinGW-w64 and the Makefile's own ``WINDOWS=1``
+switch, passed on the command line, so the only source patch is the
+``VGMEnd`` one every platform gets. The result, ``vgm2wav.exe``, is linked
+statically and needs only DLLs that are part of Windows. MSVC is not an
+option for this revision: ``vgm2wav.c`` compiles out all option parsing under
+``_MSC_VER``, including the ``--loop-count`` this package always passes, and
+the bundled ``zlib.lib`` is 32-bit only.
+
 Retrieval is source-only, and the exclusion happens *before* the bytes are
 fetched. VGMPlay 0.40.8 carries a directory of sample music,
 ``VGMPlay/XMasFiles/``, none of which is needed to compile ``vgm2wav``:
@@ -216,6 +224,10 @@ def log(msg):
   print(msg, file=sys.stderr)
 
 
+class MissingToolchain(RuntimeError):
+  """Raised before any network access when the compiler cannot be found."""
+
+
 class UnsafeRetrieval(RuntimeError):
   """Raised before any network access when safe retrieval is not possible."""
 
@@ -329,9 +341,12 @@ def fetch_source_sparse(dest, commit=VGMPLAY_GIT_COMMIT,
   # identically and works on every git that supports partial clone, whereas
   # --no-cone needs 2.35 and would exclude Ubuntu 22.04 LTS.
   _git(dest, 'config', 'core.sparseCheckout', 'true')
+  # Git for Windows defaults to autocrlf=true; build the pinned bytes as is.
+  _git(dest, 'config', 'core.autocrlf', 'false')
   info_dir = os.path.join(dest, '.git', 'info')
   os.makedirs(info_dir, exist_ok=True)
-  with open(os.path.join(info_dir, 'sparse-checkout'), 'w') as f:
+  with open(os.path.join(info_dir, 'sparse-checkout'), 'w',
+            newline='\n') as f:
     f.write('\n'.join(sparse_patterns()) + '\n')
   log('git {} (>= {} required for safe retrieval)'.format(
       _vstr(version), _vstr(MIN_GIT_VERSION)))
@@ -428,7 +443,10 @@ def patch_file(path, replacements, required=True):
             'like VGMPlay {}'.format(old, path, VGMPLAY_VERSION))
       continue
     text = text.replace(old, new, 1)
-  with open(path, 'w', encoding='utf-8', errors='surrogateescape') as f:
+  # LF on every host: the default would write CRLF on Windows, and a Makefile
+  # with CRLF endings is not portable across make implementations.
+  with open(path, 'w', encoding='utf-8', errors='surrogateescape',
+            newline='\n') as f:
     f.write(text)
 
 
@@ -514,7 +532,46 @@ def prepare_source(src_dir, use_fcommon, is_macos=None):
 C_STANDARD = '-std=gnu11'
 
 
-def build(src_dir, jobs, use_fcommon, c_standard=C_STANDARD):
+#: Linker flags for the Windows build. ``-static`` folds in zlib and the
+#: compiler runtime, so the program does not depend on the toolchain's DLLs
+#: being on ``%PATH%``; the second makes the output reproducible.
+WINDOWS_LDFLAGS = ('-static', '-Wl,--no-insert-timestamp')
+
+WINDOWS_TOOLCHAIN_HELP = (
+    'On Windows you need a MinGW-w64 GCC, GNU make, a POSIX `sh` with '
+    '`mkdir`, and a static zlib, all reachable through %PATH%. With MSYS2: '
+    '`pacman -S make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-zlib`, '
+    'then put <msys64>\\ucrt64\\bin and <msys64>\\usr\\bin on %PATH%. See '
+    'docs/QUALIFICATION_WINDOWS.md.')
+
+
+def find_make(is_windows):
+  """Name of the GNU make to run; checks the Windows toolchain is complete.
+
+  Called before any network access, so a missing compiler is reported at
+  once rather than after the source has been fetched.
+  """
+  if not is_windows:
+    return 'make'
+  # Some MinGW-w64 distributions ship make only as mingw32-make.
+  make = shutil.which('make') or shutil.which('mingw32-make')
+  missing = [name for name, found in [
+      ('make', make), ('gcc', shutil.which('gcc')),
+      ('sh', shutil.which('sh')), ('mkdir', shutil.which('mkdir'))]
+      if not found]
+  if missing:
+    raise MissingToolchain('{} not found. {}'.format(
+        ', '.join(missing), WINDOWS_TOOLCHAIN_HELP))
+  return make
+
+
+def executable_name(is_windows):
+  return 'vgm2wav.exe' if is_windows else 'vgm2wav'
+
+
+def build(src_dir, jobs, use_fcommon, c_standard=C_STANDARD, is_windows=None):
+  if is_windows is None:
+    is_windows = platform.system() == 'Windows'
   env = dict(os.environ)
   extra = []
   if c_standard:
@@ -524,7 +581,13 @@ def build(src_dir, jobs, use_fcommon, c_standard=C_STANDARD):
   if extra:
     # The Makefile appends $(CFLAGS) last, so these win.
     env['CFLAGS'] = ' '.join([env.get('CFLAGS', '')] + extra).strip()
-  cmd = ['make', '-C', src_dir, 'vgm2wav']
+  cmd = [find_make(is_windows), '-C', src_dir, 'vgm2wav']
+  if is_windows:
+    # Forward slashes: an MSYS make treats backslashes as escapes.
+    cmd[2] = src_dir.replace('\\', '/')
+    cmd.append('WINDOWS=1')
+    env['LDFLAGS'] = ' '.join(
+        [env.get('LDFLAGS', '')] + list(WINDOWS_LDFLAGS)).strip()
   if jobs:
     cmd.append('-j{}'.format(jobs))
   log('Building: {}'.format(' '.join(cmd)))
@@ -535,8 +598,9 @@ def build(src_dir, jobs, use_fcommon, c_standard=C_STANDARD):
         'toolchain plus zlib headers (e.g. `apt install build-essential '
         'zlib1g-dev`); on macOS, the Xcode Command Line Tools '
         '(`xcode-select --install`), which include both.'
-        .format(proc.returncode))
-  binary = os.path.join(src_dir, 'vgm2wav')
+        .format(proc.returncode)
+        + (' ' + WINDOWS_TOOLCHAIN_HELP if is_windows else ''))
+  binary = os.path.join(src_dir, executable_name(is_windows))
   if not os.path.isfile(binary):
     raise RuntimeError('Build reported success but {} is missing'.format(binary))
   return binary
@@ -575,9 +639,8 @@ def main(argv=None):
   parser.add_argument('--jobs', type=int, default=None)
   args = parser.parse_args(argv)
 
-  if platform.system() == 'Windows':
-    log('WARNING: VGMPlay has no supported Windows build here; use WSL or a '
-        'prebuilt vgm2wav.exe and point $NESMDB_VGM2WAV at it.')
+  is_windows = platform.system() == 'Windows'
+  find_make(is_windows)
 
   os.makedirs(args.out_dir, exist_ok=True)
 
@@ -646,14 +709,20 @@ def main(argv=None):
     assert_no_media(retrieval_root or src_dir)
 
     prepare_source(src_dir, args.fcommon)
-    binary = build(src_dir, args.jobs, args.fcommon, args.c_standard)
+    binary = build(src_dir, args.jobs, args.fcommon, args.c_standard,
+                   is_windows)
 
-    out = os.path.abspath(os.path.join(args.out_dir, 'vgm2wav'))
+    out = os.path.abspath(
+        os.path.join(args.out_dir, executable_name(is_windows)))
     shutil.copy2(binary, out)
     os.chmod(out, 0o755)
 
   log('Built VGMPlay {} renderer'.format(VGMPLAY_VERSION))
-  log('Use it with: export NESMDB_VGM2WAV={}'.format(out))
+  if is_windows:
+    log("Use it with: $env:NESMDB_VGM2WAV = '{}'  (PowerShell)".format(
+        out.replace("'", "''")))
+  else:
+    log('Use it with: export NESMDB_VGM2WAV={}'.format(out))
   print(out)
   return 0
 
@@ -661,7 +730,7 @@ def main(argv=None):
 if __name__ == '__main__':
   try:
     sys.exit(main())
-  except UnsafeRetrieval as e:
+  except (MissingToolchain, UnsafeRetrieval) as e:
     # A refusal, not a crash: print the guidance, not a traceback.
     log('error: {}'.format(e))
     sys.exit(2)

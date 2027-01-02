@@ -168,6 +168,72 @@ class TestOtherPlatformsUnchanged:
     assert '\nextern bool VGMEnd;\n' in _read(src_tree / 'VGMPlay_AddFmts.c')
 
 
+class TestWindowsBuild:
+  """The MinGW-w64 build, exercised on every host with the tools faked."""
+
+  @pytest.fixture
+  def tools(self, build_script, monkeypatch):
+    present = {'make', 'gcc', 'sh', 'mkdir'}
+    monkeypatch.setattr(build_script.shutil, 'which',
+                        lambda name: name if name in present else None)
+    return present
+
+  def _run_build(self, build_script, monkeypatch, src, is_windows):
+    seen = {}
+
+    class Done:
+      returncode = 0
+
+    def fake_run(cmd, env):
+      seen.update(cmd=cmd, env=env)
+      (src / build_script.executable_name(is_windows)).write_bytes(b'')
+      return Done
+
+    monkeypatch.setattr(build_script.subprocess, 'run', fake_run)
+    monkeypatch.delenv('LDFLAGS', raising=False)
+    monkeypatch.delenv('CFLAGS', raising=False)
+    binary = build_script.build(str(src), None, False, is_windows=is_windows)
+    return seen['cmd'], seen['env'], os.path.basename(binary)
+
+  def test_uses_the_makefiles_own_windows_switch(
+      self, build_script, tools, tmp_path, monkeypatch):
+    cmd, env, name = self._run_build(build_script, monkeypatch, tmp_path, True)
+    assert name == 'vgm2wav.exe'
+    assert cmd[0] == 'make' and cmd[-1] == 'WINDOWS=1'
+    assert '\\' not in cmd[2]
+    assert '-static' in env['LDFLAGS'].split()
+    assert env['CFLAGS'] == '-std=gnu11'
+
+  def test_posix_build_command_is_unchanged(self, build_script, tmp_path,
+                                            monkeypatch):
+    cmd, env, name = self._run_build(build_script, monkeypatch, tmp_path,
+                                     False)
+    assert cmd == ['make', '-C', str(tmp_path), 'vgm2wav']
+    assert 'LDFLAGS' not in env
+    assert name == 'vgm2wav'
+
+  def test_mingw32_make_is_accepted(self, build_script, tools):
+    tools.remove('make')
+    tools.add('mingw32-make')
+    assert build_script.find_make(True) == 'mingw32-make'
+
+  @pytest.mark.parametrize('tool', ['make', 'gcc', 'sh', 'mkdir'])
+  def test_missing_tool_is_reported_before_fetching(
+      self, build_script, tools, tool, tmp_path, monkeypatch):
+    tools.remove(tool)
+    monkeypatch.setattr(build_script.platform, 'system', lambda: 'Windows')
+    monkeypatch.setattr(build_script, 'fetch_source_sparse',
+                        lambda *a: pytest.fail('fetched'))
+    with pytest.raises(build_script.MissingToolchain, match=tool + ' not'):
+      build_script.main(['--out-dir', str(tmp_path / 'out')])
+
+  def test_patched_files_keep_lf_endings(self, build_script, src_tree):
+    """Text mode would rewrite the Makefile with CRLF on Windows."""
+    build_script.prepare_source(str(src_tree), False, is_macos=False)
+    for name in ('Makefile', 'VGMPlay_AddFmts.c'):
+      assert b'\r' not in (src_tree / name).read_bytes()
+
+
 class TestSourceOnlyRetrieval:
   """No third-party musical recording may be written to disk.
 
