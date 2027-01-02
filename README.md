@@ -188,11 +188,11 @@ package on both qualified platforms; the optional `[eval]` extra needed by
 platform-specific — present for macOS arm64, absent for Linux x86_64 at the
 time of testing. Python 2 is no longer supported.
 
-Qualified platforms: **Linux** (primary) and **macOS on Apple silicon**, both
-green in CI. Windows is **known failing in CI and not qualified** — the
-failure is most likely in the test harness rather than the library, but that
-has not been confirmed, so no Windows claim is made either way. Details and
-the full matrix are in [docs/QUALIFICATION.md](docs/QUALIFICATION.md).
+Qualified platforms: **Linux** (primary), **macOS on Apple silicon** and
+**Windows 11 x64**, including the native renderer on all three. Details are in
+[docs/QUALIFICATION.md](docs/QUALIFICATION.md),
+[docs/QUALIFICATION_MACOS.md](docs/QUALIFICATION_MACOS.md) and
+[docs/QUALIFICATION_WINDOWS.md](docs/QUALIFICATION_WINDOWS.md).
 
 ### Installation
 
@@ -229,6 +229,18 @@ The script needs `git`, a C toolchain and zlib headers
 (`apt install build-essential zlib1g-dev` on Debian/Ubuntu; on macOS the
 Xcode Command Line Tools provide all three).
 
+On Windows, install [MSYS2](https://www.msys2.org/) and, in its shell, run
+`pacman -S make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-zlib`. Then,
+in PowerShell:
+
+```powershell
+$env:PATH = "C:\msys64\ucrt64\bin;C:\msys64\usr\bin;$env:PATH"   # build only
+python scripts\build_vgm2wav.py --out-dir build\renderer
+$env:NESMDB_VGM2WAV = "$PWD\build\renderer\vgm2wav.exe"
+```
+
+The result is a native `vgm2wav.exe` that needs nothing from MSYS2 once built.
+
 It fetches the immutable commit `7e5808f6` — the one the VGMPlay `0.40.8`
 tag names — as a partial, sparse checkout, and verifies the fetched HEAD
 against that pin. It never clones an unpinned branch. The sparse rules
@@ -247,6 +259,9 @@ and the full rationale are in [docs/MIGRATION.md](docs/MIGRATION.md).
 4. `$VGMTOWAV` (the variable the original package documented; still honoured)
 5. `vgm2wav` sitting next to the installed `nesmdb` package (the legacy layout)
 6. `vgm2wav` on `$PATH`
+
+On Windows, read `vgm2wav` as `vgm2wav.exe`; a configured path may leave the
+`.exe` off.
 
 A configured-but-unusable path is reported rather than skipped, so a typo
 surfaces instead of silently selecting a different binary. To see what
@@ -308,7 +323,7 @@ wav = vgm_to_wav(vgm)
 
 #### Batch rendering
 
-Use the following commands to convert a batch of files to WAVs from the command line. If you're converting a single file, you can remove the `--out_dir` argument
+Use the following commands to convert a batch of files to WAVs from the command line. If you're converting a single file, you can remove the `--out_dir` argument. Wildcards work in PowerShell and `cmd` too.
 
 - MIDI: `nesmdb_convert midi_to_wav --out_dir wav --midi_to_wav_rate 100 *.mid`
 - Expressive score: `nesmdb_convert exprsco_to_wav --out_dir wav *.exprsco.pkl`

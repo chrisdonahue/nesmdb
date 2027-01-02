@@ -3,8 +3,8 @@
 **Baseline:** upstream `master` at
 [`7cef4858ddfc1cd986583e6083f138800cbcf0cd`](https://github.com/chrisdonahue/nesmdb/commit/7cef4858ddfc1cd986583e6083f138800cbcf0cd)
 ("Update README.md", 2024-12-22), version `0.1.8`.
-**This tree:** version `0.2.1`, branch `modernize/python3`.
-(`0.2.0` was the Linux-only revision; `0.2.1` adds the macOS
+**This tree:** version `0.2.2`, branch `modernize/windows11`.
+(`0.2.2` adds Windows, see §6; `0.2.0` was the Linux-only revision; `0.2.1` adds the macOS
 qualification and the source-only retrieval fix. The library code under
 `nesmdb/` is unchanged between them.)
 
@@ -475,6 +475,29 @@ subprocess with an empty `$PATH` and no environment variables.
 
 ---
 
+### Windows
+
+`scripts/build_vgm2wav.py` builds a native `vgm2wav.exe` with MinGW-w64, from
+the same pinned revision and with the same `VGMEnd` patch as Linux. It uses
+the Makefile's own `WINDOWS=1` switch, so no further source patch is needed.
+Changes in the package, all confined to Windows at run time:
+
+* Discovery looks for `vgm2wav.exe`, lets a configured path omit `.exe`, and
+  checks that the file really is a Windows program. `os.access(X_OK)` is true
+  for any readable file there, so a text file or a Linux binary used to be
+  accepted and then fail with `WinError 193`.
+* `%PATH%` discovery does not search the current directory, which
+  `shutil.which` does on Windows.
+* The renderer runs inside its temporary directory and is given bare file
+  names. VGMPlay opens files through the ANSI code page, so rendering used to
+  fail whenever `%TEMP%` contained characters outside it.
+* `nesmdb_convert` and `python -m nesmdb.cycle` expand `*` and `?`, because
+  `cmd` and PowerShell do not.
+
+See [`QUALIFICATION_WINDOWS.md`](QUALIFICATION_WINDOWS.md).
+
+---
+
 ## 7. Testing
 
 `nose` is gone (it does not run on Python 3.10+). The suite is pytest,
@@ -589,22 +612,21 @@ Introduced by this port:
 * **macOS ARM64 is qualified by hardware and by hosted CI** (run
   53081663456: `macos / native renderer` built the renderer through the
   source-only retrieval path and passed 35 tests, 12 librosa skips).
-* **Windows is not qualified, and its CI jobs fail.** Both `windows-latest`
-  jobs exit 1, on v0.2.1 and on v0.2.0 before it. Remediation is deferred by
-  decision; the jobs are informational and cannot gate a release. No Windows
-  build of the renderer is provided or tested either. The suspected causes
-  are test-harness assumptions, not library defects, but that is unconfirmed.
-  See [`QUALIFICATION.md`](QUALIFICATION.md) §8.
+* **Windows is qualified on x64 only**, on Windows 11 and on GitHub's
+  `windows-latest`. Its known limitations are listed in
+  [`QUALIFICATION_WINDOWS.md`](QUALIFICATION_WINDOWS.md).
 
 ---
 
 ## 9. Files
 
 **Added:** `pyproject.toml`, `MANIFEST.in`, `NOTICE`, `nesmdb/renderer.py`,
-`nesmdb/serialize.py`, `scripts/build_vgm2wav.py`,
+`nesmdb/serialize.py`, `nesmdb/_cli.py`, `scripts/build_vgm2wav.py`,
+`scripts/qualify_renderer.py`, `scripts/check_native_tests.py`,
 `.github/workflows/ci.yml`, `tests/` (15 test modules plus `conftest.py`, `synth.py` and
 `legacy_pickle.py`), `docs/` (this file,
-`PR_ASSESSMENT.md`, `QUALIFICATION.md`, `QUALIFICATION_MACOS.md`).
+`PR_ASSESSMENT.md`, `QUALIFICATION.md`, `QUALIFICATION_MACOS.md`,
+`QUALIFICATION_WINDOWS.md`).
 
 **Removed:** `setup.py`, `setup.cfg`, `nesmdb/tests/` (including the five
 bundled *Lawn Mower* VGM files).

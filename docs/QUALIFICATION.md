@@ -1,5 +1,10 @@
 # Qualification matrix
 
+> **Update, v0.2.2.** Windows is now qualified, renderer included; see
+> [QUALIFICATION_WINDOWS.md](QUALIFICATION_WINDOWS.md). The Windows
+> statements in §7 and §8 below describe v0.2.1 and earlier and are kept as
+> the record of that state. Figures not marked otherwise are from v0.2.1.
+
 What was actually run, on what, with which results. Everything below was
 executed on the machine described under [Test host](#test-host); claims that
 were *not* tested are marked as such and listed under
@@ -141,15 +146,15 @@ pre-release's mistake.
 |---|---|---|---|
 | **Linux** (primary) | **qualified** | **qualified** | full suite on 4 interpreters, wheel + sdist + editable, renderer built from source and rendering verified |
 | macOS ARM64 | **qualified** (NESMDB-002 + hosted CI) | **qualified** (NESMDB-002 + hosted CI), after a build-script fix | macOS 26.7.4 / Apple M3 Pro / Apple clang 21, plus `macos / native renderer` in run 53081663456 (35 passed, 12 librosa skips). See [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md). The PR #11 patches alone did **not** build |
-| Windows | **known failing, deferred** | **not supported** | Both `windows-latest` CI jobs exit 1, on v0.2.1 and on v0.2.0 before it. Remediation is deferred by decision; the jobs are informational and cannot gate a release. See §8 |
+| Windows 11 x64 | **qualified** (NESMDB-003, v0.2.2) | **qualified** (NESMDB-003, v0.2.2) | Windows 11 build 26300 and hosted CI, with a MinGW-w64 `vgm2wav.exe`; no WSL. See [QUALIFICATION_WINDOWS.md](QUALIFICATION_WINDOWS.md) |
 
 Linux is the primary qualification platform, as required.
 
 **See §8 for what CI has established.** As of run 53081663456 the gate jobs
 pass and a hosted macOS ARM64 runner was finally allocated, so macOS is
 qualified by CI as well as by hardware. The Windows jobs have failed in every
-run; Windows is *known failing*, not merely untested, and its remediation is
-deferred. The `other-platforms` and `renderer-macos` jobs are marked
+run up to v0.2.1; they were fixed in v0.2.2 and are now a release gate. The
+`other-platforms` and `renderer-macos` jobs, both macOS, are marked
 `continue-on-error` and are informational only, so neither gates a release.
 
 **Python compatibility and renderer availability are independent.** A
@@ -175,7 +180,8 @@ Built from VGMPlay **0.40.8**, pinned by tag and verified against SHA-256
 | GCC 16.x | `-std=gnu11` | applied | **links, renders correctly** |
 | Clang | — | — | *not tested* |
 | Apple clang 21 (macOS arm64; x86_64 under Rosetta 2, not Intel hardware) | `gnu11` or default (gnu17) | applied or not | **links, renders correctly**; see [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md) |
-| Windows / MSVC or MinGW | — | — | *not tested; not supported* |
+| MinGW-w64 GCC 16.2 (Windows x64, two distributions) | `-std=gnu11` | applied | **links, renders correctly**; see [QUALIFICATION_WINDOWS.md](QUALIFICATION_WINDOWS.md) |
+| MSVC | — | — | not usable for this revision; see [QUALIFICATION_WINDOWS.md](QUALIFICATION_WINDOWS.md) §3 |
 
 So the original renderer version **can** still be built reproducibly, with
 two documented one-line patches and a pinned C standard. No replacement
