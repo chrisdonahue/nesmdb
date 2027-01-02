@@ -197,6 +197,40 @@ sparse-checkout behaves on the runner's volume, and the renderer the path
 produces renders correctly. No local handoff script is needed, and the one
 previously prepared for this purpose has been removed.
 
+## 4b. macOS in the v0.2.2 CI run (NESMDB-003)
+
+Run [53227963225](https://github.com/uestraven/nesmdb/actions/runs/53227963225)
+on `9537837` produced the most recent macOS evidence. Recorded as observed:
+
+| Job | Outcome |
+|---|---|
+| `macos / native renderer` | **40 passed, 0 failed, 12 skipped** (39 s) |
+| `macos-latest / py3.12` | **never allocated a hosted runner** |
+| `macos-latest / py3.14` | **never allocated a hosted runner** |
+
+The renderer job built `vgm2wav` through the default source-only retrieval
+path and measured a **worst pitch error of 0.234 cents** — the same value
+Windows and Linux measured in the same run. The 12 skips are the
+librosa-dependent `TestCycleDistance` tests; that job installs `.[dev]`
+without `[eval]`, so they skip by design.
+
+**The two Python regression jobs produced no result.** GitHub's allocator
+abandoned them with "The job was not acquired by Runner of type hosted even
+after multiple attempts", attributed to macOS arm64 capacity. They are
+neither passing nor failing, and are not represented as either. This is the
+same allocation problem that affected every macOS job before run
+53081663456; the renderer job got a runner in both of the last two runs, the
+Python jobs in neither.
+
+So macOS ARM64's standing is split, and is stated that way rather than
+averaged:
+
+* **Native renderer — qualified** by hardware (§1–§4) and by CI in runs
+  53081663456 and 53227963225.
+* **Python regression suite — qualified on hardware only** (§2). Its CI jobs
+  have never completed. Retrying them needs nothing but runner availability;
+  no code change is implicated.
+
 ## 5. Limitations and untested configurations
 
 * **Truncated VGM crashes VGMPlay 0.40.8** (SIGSEGV). It is caught and raised

@@ -260,6 +260,25 @@ Stated plainly rather than glossed: **only the default git path avoids
 transferring the bytes at all.** The `--source` path avoids *writing* them,
 which is why it is restricted to archives already in the caller's possession.
 
+#### Nonconformance recorded during NESMDB-003
+
+One breach of the source-only rule occurred and is recorded rather than
+quietly fixed. **`git archive` against a sparse, blobless checkout fetches
+excluded blobs even when given a path list.** During the Windows work it
+pulled `static/nlm_generated.mp3` into the local object database. Reported
+remediation: the file was never checked out, and the pack holding it — which
+contained only that object — was deleted; setting `GIT_NO_LAZY_FETCH=1` after
+checkout makes the same command fail instead of fetching.
+
+That account comes from the Windows qualification
+([QUALIFICATION_WINDOWS.md](QUALIFICATION_WINDOWS.md) §3) and **was not
+re-verified by this integration**: reproducing it would mean running the
+command the integration brief forbids. The brief now prohibits `git archive`
+against a partial clone outright.
+
+The eight `VGMPlay/XMasFiles/` blobs were re-checked during integration and
+remain absent from every partial clone used here.
+
 #### Renderer parity after the correction
 
 | Retrieval path | `vgm2wav` sha256 |
@@ -553,21 +572,66 @@ Two things this run settled:
   outstanding is closed. See
   [QUALIFICATION_MACOS.md](QUALIFICATION_MACOS.md) §4a.
 
+### Run 53227963225 — v0.2.2, Windows promoted to a gate
+
+Run [53227963225](https://github.com/uestraven/nesmdb/actions/runs/53227963225)
+on `modernize/windows11` at `9537837`, the accepted v0.2.2 revision.
+
+| Job group | Observed |
+|---|---|
+| `windows` — 3.12 / 3.13 / 3.14 with `[eval]` | **653 passed, 0 failed, 2 skipped** each |
+| `linux` — 3.12 / 3.13 / 3.14 with `[eval]` | **638 passed, 0 failed, 17 skipped** each |
+| `windows / sdist / wheel / editable / minimum dependencies` | ran (1m 37s) |
+| `linux / py3.12 / minimum dependencies` | ran (21s) |
+| `sdist / wheel / editable` | ran (53s) |
+| `macos / native renderer` (informational) | **40 passed, 0 failed, 12 skipped** (39s) |
+| `macos-latest / py3.12`, `py3.14` (informational) | **never allocated a runner** |
+
+All 64 native rendering tests passed in each full Windows and Linux
+configuration, all three Windows renderer builds reproduced the accepted
+`vgm2wav.exe` SHA-256, and the macOS renderer's worst pitch error was
+**0.234 cents** — the same figure Windows and Linux measured.
+
+**Stated as observed, not as a summary:** the run's own conclusion is
+**Failure**, not success. Three error annotations explain it — the two macOS
+runner-allocation failures and a CI-level internal server error (correlation
+id `a5d2ce4b-17ac-43d9-8171-43fcc3af9b7c`). The nine release-gate jobs'
+*results* are as tabulated above, taken from their test notices; the run page
+does not expose a per-job conclusion for each, so "all nine gates passed" is
+reported here on the strength of those notices and the absence of any failure
+annotation against them, not on a per-job conclusion this work could read.
+The two macOS Python jobs are recorded as **unallocated**, which is neither a
+pass nor a failure and is not represented as either.
+
+Two Node.js 20 deprecation warnings were also raised, against `actions/cache@v4`
+and `actions/upload-artifact@v4`. Those two actions were deliberately left at
+v4 — the review asked only for `checkout` and `setup-python` — and the warnings
+do not affect any result.
+
 ### Disposition
 
-**Windows qualification is deferred, by decision, and no remediation was
-attempted.** The consequences are made explicit rather than left implicit:
+**Current disposition (v0.2.2).** Windows 11 x64 is qualified and is a
+mandatory release gate; Linux remains the primary platform; macOS ARM64's
+native renderer is qualified, while its two Python regression jobs remain
+unallocated by GitHub and are therefore informational. Nine jobs gate a
+release. No failure is masked by `continue-on-error`: the only jobs still
+carrying it are the macOS ones, whose limitation is runner allocation, and
+they are reported as unallocated rather than as passing.
+
+**Superseded — the v0.2.1-era disposition, kept for the record.** At v0.2.1,
+Windows qualification was deferred by decision and no remediation was
+attempted. The consequences then were:
 
 * `other-platforms` (macOS and Windows) and `renderer-macos` carry
   `continue-on-error: true`, and the Windows test step does too. They are
   **informational and cannot gate a release**.
 * `linux` (3.12 / 3.13 / 3.14), `floor` and `packaging` remain the release
   gates. A red release build means one of those failed.
-* v0.2.1 is a **Linux and macOS ARM64** release candidate. Windows is
-  neither qualified nor claimed, and the failure is recorded here as a known
-  limitation with its candidate causes, not as an open action. It has now
-  failed in three runs (the modernize/python3 run at `c59e23b`, and runs
-  53064953857 and 53081663456), consistently with exit code 1.
+* v0.2.1 was a **Linux and macOS ARM64** release candidate; Windows was
+  neither qualified nor claimed there, having failed in three runs (the
+  modernize/python3 run at `c59e23b`, and runs 53064953857 and 53081663456)
+  with exit code 1. **NESMDB-003 fixed this in v0.2.2**; see §3 and
+  [QUALIFICATION_WINDOWS.md](QUALIFICATION_WINDOWS.md).
 * macOS is qualified by hardware **and**, as of run 53081663456, by hosted CI.
 * The two suspected causes remain unconfirmed because the job log was never
   read. That is stated as unknown, not inferred.

@@ -609,9 +609,12 @@ Introduced by this port:
   untrusted input, use the `.txt` representation instead.
 * **The renderer is not built or shipped for you.** This is the intended
   trade for installability; `scripts/build_vgm2wav.py` is one command.
-* **macOS ARM64 is qualified by hardware and by hosted CI** (run
-  53081663456: `macos / native renderer` built the renderer through the
-  source-only retrieval path and passed 35 tests, 12 librosa skips).
+* **macOS ARM64 — the native renderer is qualified by hardware and by hosted
+  CI** (runs 53081663456 and 53227963225; the latter passed 40 tests with 12
+  librosa skips and measured a 0.234-cent worst pitch error). **Its two Python
+  regression jobs have never been allocated a hosted runner**, so that half
+  rests on hardware testing only; see
+  [`QUALIFICATION_MACOS.md`](QUALIFICATION_MACOS.md) §4b.
 * **Windows is qualified on x64 only**, on Windows 11 and on GitHub's
   `windows-latest`. Its known limitations are listed in
   [`QUALIFICATION_WINDOWS.md`](QUALIFICATION_WINDOWS.md).
