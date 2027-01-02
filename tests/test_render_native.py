@@ -5,6 +5,10 @@ green on machines that have not built one. Build one with
 ``python scripts/build_vgm2wav.py`` and export ``$NESMDB_VGM2WAV``.
 """
 
+import os
+import shutil
+import tempfile
+
 import numpy as np
 import pytest
 
@@ -93,6 +97,37 @@ class TestNativeRendering:
   def test_round_tripped_vgm_renders_identically(self, melody):
     again = ndr_to_vgm(vgm_to_ndr(melody))
     assert np.array_equal(vgm_to_wav(melody), vgm_to_wav(again))
+
+
+class TestPathsAndBadInput:
+  def test_temporary_directory_outside_the_ansi_code_page(
+      self, melody, tmp_path, monkeypatch):
+    """Regression: VGMPlay opens files through Windows' ANSI code page."""
+    reference = vgm_to_wav(melody)
+    odd = tmp_path / 'tmp \u00e9 \u65e5\u672c'
+    odd.mkdir()
+    monkeypatch.setattr(tempfile, 'tempdir', str(odd))
+    assert np.array_equal(vgm_to_wav(melody), reference)
+    assert os.listdir(odd) == []
+
+  def test_renderer_in_a_spaced_non_ascii_directory(self, melody, tmp_path):
+    folder = tmp_path / 'my tools \u65e5\u672c'
+    folder.mkdir()
+    binary = str(folder / os.path.basename(_RENDERER))
+    shutil.copy2(_RENDERER, binary)
+    assert np.array_equal(vgm_to_wav(melody, renderer=binary),
+                          vgm_to_wav(melody))
+
+  @pytest.mark.parametrize('data', [b'', b'not a vgm' * 100],
+                           ids=['empty', 'garbage'])
+  def test_input_that_is_not_a_vgm(self, data):
+    with pytest.raises(RuntimeError, match='failed to open vgm_file'):
+      vgm_to_wav(data)
+
+  def test_stream_cut_short_still_renders_what_is_there(self, melody):
+    full = vgm_to_wav(melody)
+    cut = vgm_to_wav(melody[:-20])
+    assert 0 < len(cut) < len(full)
 
 
 def _peak_hz(wav):

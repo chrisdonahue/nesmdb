@@ -11,6 +11,7 @@ from scipy.io.wavfile import write as wavwrite
 import nesmdb.score
 import nesmdb.vgm
 from nesmdb import serialize
+from nesmdb._cli import expand_globs
 
 
 def _verify_type(fp, expected):
@@ -290,7 +291,7 @@ def main(argv=None):
   args = parser.parse_args(argv)
 
   in_type, out_type = conversion_to_types[args.conversion]
-  fps = args.fps
+  fps = expand_globs(args.fps)
 
   if len(fps) > 1 and args.out_dir is None:
     print('Must specify --out_dir for batch mode', file=sys.stderr)

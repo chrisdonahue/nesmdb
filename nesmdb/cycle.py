@@ -2,6 +2,7 @@ import numpy as np
 
 import nesmdb.vgm
 import nesmdb.score
+from nesmdb._cli import expand_globs
 
 
 def _cycle_ndr(ndr):
@@ -170,7 +171,8 @@ def main():
 
   kwargs = {'score_rate': args.score_rate}
 
-  progress_fps = args.fps if args.quiet else tqdm(args.fps)
+  fps = expand_globs(args.fps)
+  progress_fps = fps if args.quiet else tqdm(fps)
 
   vgm_fp_to_dist = {}
   for vgm_fp in progress_fps:

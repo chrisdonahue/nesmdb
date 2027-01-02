@@ -14,8 +14,17 @@ from nesmdb.renderer import RendererNotFound
 from nesmdb.vgm import load_vgmwav, save_vgmwav, vgm_to_wav
 
 
+windows_only = pytest.mark.skipif(
+    os.name != 'nt', reason='Windows program lookup and launch semantics')
+
+
 def make_fake_renderer(path, exit_code=0, write_wav=True, body=None):
-  """Write an executable stub that mimics vgm2wav's command line."""
+  """Write an executable stub that mimics vgm2wav's command line.
+
+  Returns the path to run. On POSIX that is ``path``, a ``#!`` script. Windows
+  has no shebang handling, so there the script is started by a batch file,
+  ``path + '.cmd'``, which the system can launch directly.
+  """
   if body is None:
     body = (
         'import sys\n'
@@ -29,6 +38,12 @@ def make_fake_renderer(path, exit_code=0, write_wav=True, body=None):
            'w.writeframes(struct.pack("<100h", *([1000] * 100)))\n'
            'w.close()\n' if write_wav else '')
         + 'sys.exit({})\n'.format(exit_code))
+  if os.name == 'nt':
+    with open(path + '.py', 'w') as f:
+      f.write(body)
+    with open(path + '.cmd', 'w', encoding='oem') as f:
+      f.write('@"{}" "%~dpn0.py" %*\n'.format(sys.executable))
+    return path + '.cmd'
   with open(path, 'w') as f:
     f.write('#!{}\n'.format(sys.executable))
     f.write(body)
@@ -158,6 +173,72 @@ class TestMisconfiguration:
       renderer.find_renderer()
 
 
+@windows_only
+class TestWindowsLookup:
+  """The Windows counterparts of the execute-bit and ``$PATH`` rules."""
+
+  @staticmethod
+  def program(path):
+    """A file Windows would recognize as a program. Never started."""
+    path.write_bytes(b'MZ' + b'\0' * 62)
+    return str(path)
+
+  def test_exe_is_found_on_path(self, clean_env, tmp_path, monkeypatch):
+    exe = self.program(tmp_path / 'vgm2wav.exe')
+    monkeypatch.setenv('PATH', str(tmp_path))
+    assert renderer.find_renderer() == exe
+
+  def test_quoted_and_empty_path_entries(self, clean_env, tmp_path,
+                                         monkeypatch):
+    exe = self.program(tmp_path / 'vgm2wav.exe')
+    monkeypatch.setenv('PATH', ';;"{}";'.format(tmp_path))
+    assert renderer.find_renderer() == exe
+
+  def test_current_directory_is_not_searched(self, clean_env, tmp_path,
+                                             monkeypatch):
+    """shutil.which would return a vgm2wav.exe planted in the cwd."""
+    self.program(tmp_path / 'vgm2wav.exe')
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(RendererNotFound):
+      renderer.find_renderer()
+
+  def test_exe_beside_the_package_is_found(self, clean_env, tmp_path,
+                                           monkeypatch):
+    exe = self.program(tmp_path / 'vgm2wav.exe')
+    monkeypatch.setattr(renderer, '__file__', str(tmp_path / 'renderer.py'))
+    assert renderer.find_renderer() == exe
+
+  @pytest.mark.parametrize('how', ['argument', 'override', 'environment'])
+  def test_exe_suffix_may_be_omitted(self, clean_env, tmp_path, monkeypatch,
+                                     how):
+    exe = self.program(tmp_path / 'vgm2wav.exe')
+    bare = str(tmp_path / 'vgm2wav')
+    if how == 'argument':
+      assert renderer.find_renderer(bare) == exe
+      return
+    if how == 'override':
+      renderer.set_renderer(bare)
+    else:
+      monkeypatch.setenv('NESMDB_VGM2WAV', bare)
+    assert renderer.find_renderer() == exe
+
+  def test_linux_binary_beside_the_exe_is_passed_over(self, clean_env,
+                                                      tmp_path):
+    (tmp_path / 'vgm2wav').write_bytes(b'\x7fELF' + b'\0' * 60)
+    exe = self.program(tmp_path / 'vgm2wav.exe')
+    assert renderer.find_renderer(str(tmp_path / 'vgm2wav')) == exe
+
+  @pytest.mark.parametrize('name', ['vgm2wav', 'vgm2wav.exe'])
+  def test_linux_binary_is_reported_not_launched(self, clean_env, tmp_path,
+                                                 name):
+    """os.access(X_OK) accepts this; starting it raises WinError 193."""
+    elf = tmp_path / name
+    elf.write_bytes(b'\x7fELF' + b'\0' * 60)
+    assert os.access(str(elf), os.X_OK)
+    with pytest.raises(RendererNotFound, match='not executable'):
+      renderer.find_renderer(str(elf))
+
+
 class TestRendererFailure:
   def test_nonzero_exit_is_reported(self, clean_env, tmp_path, melody_vgm):
     bad = make_fake_renderer(str(tmp_path / 'vgm2wav'), exit_code=3,
@@ -189,6 +270,24 @@ class TestRendererFailure:
     assert wav.shape == (100,)
 
 
+  def test_relative_renderer_path(self, clean_env, tmp_path, melody_vgm,
+                                  monkeypatch):
+    """The renderer may run in another directory; its path must still work."""
+    (tmp_path / 'bin').mkdir()
+    binary = make_fake_renderer(str(tmp_path / 'bin' / 'vgm2wav'))
+    monkeypatch.chdir(tmp_path)
+    wav = vgm_to_wav(melody_vgm, renderer=os.path.relpath(binary, tmp_path))
+    assert wav.shape == (100,)
+
+  @windows_only
+  def test_crash_status_is_shown_in_hex(self, clean_env, tmp_path,
+                                        melody_vgm):
+    bad = make_fake_renderer(
+        str(tmp_path / 'vgm2wav'), body='import os\nos._exit(0xC0000005)\n')
+    with pytest.raises(RuntimeError, match='0xC0000005'):
+      vgm_to_wav(melody_vgm, renderer=bad)
+
+
 class TestStubbedRendering:
   def test_output_is_mono_float32(self, clean_env, fake_renderer, melody_vgm):
     wav = vgm_to_wav(melody_vgm, renderer=fake_renderer)
@@ -197,13 +296,14 @@ class TestStubbedRendering:
     assert np.all(np.abs(wav) <= 1.0)
 
   def test_temporary_files_are_cleaned_up(self, clean_env, fake_renderer,
-                                          melody_vgm, tmp_path):
-    import glob
+                                          melody_vgm, tmp_path, monkeypatch):
+    # A private directory: the shared one also shows other processes' files.
     import tempfile
-    before = set(glob.glob(os.path.join(tempfile.gettempdir(), 'nesmdb-*')))
+    scratch = tmp_path / 'scratch'
+    scratch.mkdir()
+    monkeypatch.setattr(tempfile, 'tempdir', str(scratch))
     vgm_to_wav(melody_vgm, renderer=fake_renderer)
-    after = set(glob.glob(os.path.join(tempfile.gettempdir(), 'nesmdb-*')))
-    assert after <= before
+    assert os.listdir(scratch) == []
 
 
 class TestWavHelpers:

@@ -156,6 +156,40 @@ class TestBatchMode:
     assert 'already exists' in capsys.readouterr().err
 
 
+class TestWildcards:
+  """cmd and PowerShell leave ``*.vgm`` for the program to expand."""
+
+  @pytest.fixture
+  def songs(self, tmp_path, melody_vgm):
+    for name in ['a.vgm', 'b.vgm', 'c[1].vgm', 'other.txt']:
+      (tmp_path / name).write_bytes(melody_vgm)
+    return tmp_path
+
+  @pytest.mark.skipif(os.name != 'nt', reason='POSIX shells expand wildcards')
+  @pytest.mark.parametrize('pattern, expected', [
+      ('*.vgm', ['a.ndr.pkl', 'b.ndr.pkl', 'c[1].ndr.pkl']),
+      ('?.vgm', ['a.ndr.pkl', 'b.ndr.pkl']),
+      ('c[1]*.vgm', ['c[1].ndr.pkl']),
+      ('c[1].vgm', ['c[1].ndr.pkl']),
+  ])
+  def test_expanded_on_windows(self, songs, pattern, expected):
+    out = songs / 'out'
+    assert run(['vgm_to_ndr', songs / pattern, '--out_dir', out]) == 0
+    assert sorted(os.listdir(out)) == expected
+
+  @pytest.mark.skipif(os.name != 'nt', reason='POSIX shells expand wildcards')
+  def test_unmatched_pattern_is_an_error(self, songs):
+    with pytest.raises(OSError):
+      run(['vgm_to_ndr', songs / 'z*.vgm', '--out_dir', songs / 'out'])
+
+  @pytest.mark.skipif(os.name == 'nt', reason='"*" is not legal in a filename')
+  def test_left_alone_elsewhere(self, songs, melody_vgm):
+    (songs / '*.vgm').write_bytes(melody_vgm)
+    out = songs / 'out'
+    assert run(['vgm_to_ndr', songs / '*.vgm', '--out_dir', out]) == 0
+    assert os.listdir(out) == ['*.ndr.pkl']
+
+
 class TestErrorHandling:
   def test_unknown_conversion_exits_with_usage_error(self):
     with pytest.raises(SystemExit) as excinfo:
@@ -204,6 +238,14 @@ class TestErrorHandling:
     fp.write_bytes(melody_vgm)
     assert run(['vgm_to_wav', str(fp)]) == 1
     assert 'RendererNotFound' in capsys.readouterr().err
+
+
+def test_non_ascii_and_spaced_paths(tmp_path, melody_vgm):
+  folder = tmp_path / 'm\u00fasica \u97f3\u697d'
+  folder.mkdir()
+  (folder / '\u66f2 1.vgm').write_bytes(melody_vgm)
+  assert run(['vgm_to_ndr', folder / '\u66f2 1.vgm']) == 0
+  assert (folder / '\u66f2 1.ndr.pkl').exists()
 
 
 class TestEntryPoint:

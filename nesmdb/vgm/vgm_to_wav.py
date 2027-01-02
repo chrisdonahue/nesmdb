@@ -60,14 +60,29 @@ def vgm_to_wav(vgm, renderer=None):
 
     # NOTE: argument list, not a split() of a format string, so that paths
     # containing spaces survive.
+    args, cwd = [bin_fp, '--loop-count', '1', vgm_fp, wav_fp], None
+    if os.name == 'nt':
+      # VGMPlay opens files through the ANSI code page, so it cannot reach a
+      # temporary directory whose path has characters outside it (e.g. a
+      # Japanese user name on an English system). Python's process creation is
+      # Unicode throughout: start the renderer inside the directory and pass
+      # bare file names.
+      args = [os.path.abspath(bin_fp), '--loop-count', '1',
+              os.path.basename(vgm_fp), os.path.basename(wav_fp)]
+      cwd = tmp_dir
     proc = subprocess.run(
-        [bin_fp, '--loop-count', '1', vgm_fp, wav_fp],
+        args,
+        cwd=cwd,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE)
     if proc.returncode != 0:
+      code = str(proc.returncode)
+      if os.name == 'nt' and proc.returncode > 0xffff:
+        # A crash: show the NTSTATUS the way Windows documents it.
+        code += ' (0x{:08X})'.format(proc.returncode)
       raise RuntimeError(
           'Invalid return code {} from {}: {}'.format(
-              proc.returncode, bin_fp,
+              code, bin_fp,
               proc.stderr.decode('utf-8', 'replace').strip()))
 
     if not os.path.isfile(wav_fp):

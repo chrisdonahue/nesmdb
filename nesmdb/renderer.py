@@ -19,10 +19,14 @@ Discovery order (first hit wins)
    where the original ``setup.py`` deposited the binary it compiled.
 6. ``vgm2wav`` on ``$PATH``.
 
-Every candidate must be an existing file with the execute bit set; a
-candidate that is configured but unusable raises :class:`RendererNotFound`
-rather than being silently skipped, so a typo in ``$VGMTOWAV`` is reported
-instead of falling through to a different binary.
+On Windows the program is called ``vgm2wav.exe``. Steps 5 and 6 look for that
+name, and a path configured in steps 1-4 may omit the ``.exe``.
+
+Every candidate must be an existing, executable file -- the execute bit on
+POSIX, a real Windows program or batch file on Windows; a candidate that is
+configured but unusable raises :class:`RendererNotFound` rather than being
+silently skipped, so a typo in ``$VGMTOWAV`` is reported instead of falling
+through to a different binary.
 """
 
 import os
@@ -46,8 +50,16 @@ class RendererNotFound(Exception):
 #: Environment variables consulted, in order.
 ENV_VARS = ('NESMDB_VGM2WAV', 'VGMTOWAV')
 
-#: Name looked up on ``$PATH`` and next to the installed package.
+#: Name looked up on ``$PATH`` and next to the installed package. On Windows
+#: a program suffix is added; see ``_WINDOWS_SUFFIXES``.
 EXECUTABLE_NAME = 'vgm2wav'
+
+_IS_WINDOWS = os.name == 'nt'
+
+#: What CreateProcess can start, in lookup order. Deliberately not
+#: ``%PATHEXT%``, which also lists script types (``.PY``, ``.JS``) that only a
+#: shell can launch.
+_WINDOWS_SUFFIXES = ('.exe', '.com', '.bat', '.cmd')
 
 _OVERRIDE = None
 
@@ -62,9 +74,7 @@ def set_renderer(path):
   if path is None:
     _OVERRIDE = None
     return None
-  path = os.fspath(path)
-  _check_usable(path, 'nesmdb.renderer.set_renderer')
-  _OVERRIDE = path
+  _OVERRIDE = _check_usable(os.fspath(path), 'nesmdb.renderer.set_renderer')
   return _OVERRIDE
 
 
@@ -73,19 +83,70 @@ def get_renderer():
   return _OVERRIDE
 
 
+def _is_executable(path):
+  """True if the operating system could start ``path`` as a program.
+
+  Windows has no execute bit: ``os.access(path, os.X_OK)`` is true there for
+  every readable file, so a text file or a Linux build of ``vgm2wav`` would
+  pass and then fail at launch with ``WinError 193``. Look at what the file
+  is instead: a batch file, or an image with the ``MZ`` signature.
+  """
+  if not _IS_WINDOWS:
+    return os.access(path, os.X_OK)
+  if path.lower().endswith(('.bat', '.cmd')):
+    return True
+  try:
+    with open(path, 'rb') as f:
+      return f.read(2) == b'MZ'
+  except OSError:
+    return False
+
+
 def _check_usable(path, source):
+  """Return the usable form of ``path``, or raise :class:`RendererNotFound`.
+
+  The result differs from ``path`` only on Windows, where ``.exe`` is supplied
+  if it was left off.
+  """
+  if _IS_WINDOWS and not (os.path.isfile(path) and _is_executable(path)):
+    with_suffix = path + '.exe'
+    if os.path.isfile(with_suffix) and _is_executable(with_suffix):
+      return with_suffix
   if not os.path.isfile(path):
     raise RendererNotFound(
         '{} specifies {!r}, which does not exist'.format(source, path))
-  if not os.access(path, os.X_OK):
+  if not _is_executable(path):
     raise RendererNotFound(
-        '{} specifies {!r}, which is not executable'.format(source, path))
+        '{} specifies {!r}, which is not executable{}'.format(
+            source, path,
+            ' (not a Windows program)' if _IS_WINDOWS else ''))
+  return path
 
 
 def _package_candidate():
   """Legacy install location: ``vgm2wav`` beside ``nesmdb/__init__.py``."""
   return os.path.join(os.path.dirname(os.path.abspath(__file__)),
-                      EXECUTABLE_NAME)
+                      EXECUTABLE_NAME + ('.exe' if _IS_WINDOWS else ''))
+
+
+def _find_on_path():
+  """``vgm2wav`` on ``$PATH``, or None.
+
+  On Windows ``shutil.which`` searches the current directory before
+  ``%PATH%``, so rendering from an untrusted folder could run a
+  ``vgm2wav.exe`` that happens to be in it. Only ``%PATH%`` is searched here.
+  """
+  if not _IS_WINDOWS:
+    return shutil.which(EXECUTABLE_NAME)
+  for directory in os.environ.get('PATH', '').split(os.pathsep):
+    directory = directory.strip('"')
+    if not directory:
+      continue
+    for suffix in _WINDOWS_SUFFIXES:
+      candidate = os.path.join(directory, EXECUTABLE_NAME + suffix)
+      if os.path.isfile(candidate) and _is_executable(candidate):
+        return candidate
+  return None
 
 
 def find_renderer(renderer=None):
@@ -94,25 +155,21 @@ def find_renderer(renderer=None):
   ``renderer`` is the optional per-call override (step 1 above).
   """
   if renderer is not None:
-    renderer = os.fspath(renderer)
-    _check_usable(renderer, 'renderer argument')
-    return renderer
+    return _check_usable(os.fspath(renderer), 'renderer argument')
 
   if _OVERRIDE is not None:
-    _check_usable(_OVERRIDE, 'nesmdb.renderer.set_renderer')
-    return _OVERRIDE
+    return _check_usable(_OVERRIDE, 'nesmdb.renderer.set_renderer')
 
   for var in ENV_VARS:
     value = os.environ.get(var)
     if value:
-      _check_usable(value, '${}'.format(var))
-      return value
+      return _check_usable(value, '${}'.format(var))
 
   candidate = _package_candidate()
-  if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+  if os.path.isfile(candidate) and _is_executable(candidate):
     return candidate
 
-  on_path = shutil.which(EXECUTABLE_NAME)
+  on_path = _find_on_path()
   if on_path is not None:
     return on_path
 
@@ -141,7 +198,7 @@ def describe_discovery():
       len(ENV_VARS) + 2, candidate,
       'present' if os.path.isfile(candidate) else 'absent'))
   lines.append('  {}. $PATH: {}'.format(
-      len(ENV_VARS) + 3, shutil.which(EXECUTABLE_NAME) or '<not found>'))
+      len(ENV_VARS) + 3, _find_on_path() or '<not found>'))
   try:
     lines.append('  => resolved: {}'.format(find_renderer()))
   except RendererNotFound as e:
