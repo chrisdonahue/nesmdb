@@ -10,3 +10,4 @@ nesmdb/vgm2wav.exe
 
 # Local PR drafting scratch, deliberately untracked.
 /PR_BODY.md
+/PR_COMMENT.md
