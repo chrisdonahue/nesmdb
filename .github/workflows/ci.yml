@@ -3,8 +3,9 @@ name: CI
 # Qualification matrix, mirroring docs/QUALIFICATION.md:
 #   * Linux is the primary platform and runs everything, including the native
 #     renderer and the optional librosa-backed distance metric.
-#   * macOS and Windows qualify the Python package only; the renderer is
-#     covered separately (macOS) or not at all (Windows, see the doc).
+#   * Windows runs everything too, on every supported Python, with a native
+#     vgm2wav.exe built by MinGW-w64 in the job. No WSL is involved.
+#   * macOS qualifies the Python package, and the renderer separately.
 #   * A floor job pins every dependency to the lower bound declared in
 #     pyproject.toml, so the bounds are tested rather than asserted.
 #   * No job downloads the NES-MDB corpus or any musical material: the test
@@ -109,7 +110,7 @@ jobs:
           NESMDB_VGM2WAV: ${{ github.workspace }}/build/renderer/vgm2wav
 
       - name: Run the regression suite
-        run: pytest -v
+        run: pytest -v --junitxml=report.xml
         env:
           NESMDB_VGM2WAV: ${{ github.workspace }}/build/renderer/vgm2wav
 
@@ -120,6 +121,36 @@ jobs:
           python -c "
           from nesmdb import renderer
           print('resolved:', renderer.find_renderer())"
+        env:
+          NESMDB_VGM2WAV: ${{ github.workspace }}/build/renderer/vgm2wav
+
+      - name: Confirm the native rendering tests ran
+        shell: bash
+        run: |
+          result=$(python scripts/check_native_tests.py report.xml --no-skips)
+          echo "::notice title=tests::$result"
+
+      - name: Measure the renderer
+        # Published as annotations so platforms can be compared at a glance.
+        shell: bash
+        run: |
+          python scripts/qualify_renderer.py --out renderer.json
+          python - <<'PY'
+          import hashlib, json
+          r = json.load(open('renderer.json'))
+          audio = hashlib.sha256(json.dumps(
+              r['pcm_sha256'], sort_keys=True).encode()).hexdigest()
+          for title, value in [
+              ('audio digest', audio),
+              ('renderer sha256', r['renderer_sha256']),
+              ('accuracy', {k: r[k] for k in (
+                  'max_abs_pitch_error_cents', 'output_latency_samples',
+                  'timing_error_samples', 'length_minus_declared',
+                  'silence_peak', 'all_muted_peak',
+                  'distinct_outputs_in_10_renders')}),
+              ('round trip', r['round_trip_distance'])]:
+            print('::notice title={}::{}'.format(title, json.dumps(value)))
+          PY
         env:
           NESMDB_VGM2WAV: ${{ github.workspace }}/build/renderer/vgm2wav
 
@@ -178,12 +209,211 @@ jobs:
       - run: python -m pip list
       - run: pytest -q
 
-  # --- Secondary platforms: Python package only ----------------------------
-  # Informational, not a release gate. Windows is a KNOWN FAILURE (both jobs
-  # exit 1, on v0.2.1 and on v0.2.0 before it) and its remediation is
-  # deferred; macOS hosted runners have repeatedly failed to be allocated, so
-  # those jobs produce no evidence either way. Neither may turn a release red.
-  # See docs/QUALIFICATION.md section 8.
+  # --- Windows: full suite including native rendering ----------------------
+  # A release gate, like `linux`: no step here may be continue-on-error.
+  windows:
+    name: windows / py${{ matrix.python }}
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.12', '3.13', '3.14']
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Exclude the one musical asset this repository tracks --
+          # static/nlm_generated.mp3, the original author's NLM demonstration
+          # clip -- before its contents are fetched. It stays tracked in git;
+          # it is simply not materialised here, because nothing in CI needs
+          # it.
+          #
+          # Both inputs are required. `filter: blob:none` alone defers blob
+          # transfer but still checks out the whole tree, which lazily fetches
+          # every blob including the mp3; the sparse rules are what keep it
+          # out of the working tree, and the filter is what keeps its bytes
+          # off the wire. Cone mode cannot express "everything except one
+          # file", hence the negation and `sparse-checkout-cone-mode: false`.
+          #
+          # The renderer's own source is fetched separately, with
+          # VGMPlay/XMasFiles/ excluded before transfer.
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/static/nlm_generated.mp3
+          sparse-checkout-cone-mode: false
+      - name: Assert the checkout carries no musical assets
+        shell: bash
+        run: |
+          found=$(find . -path ./.git -prune -o -type f \
+            \( -iname '*.vgm' -o -iname '*.vgz' -o -iname '*.mp3' \
+               -o -iname '*.wav' -o -iname '*.mid' -o -iname '*.midi' \
+               -o -iname '*.ogg' -o -iname '*.flac' -o -iname '*.dro' \
+               -o -iname '*.cmf' \) -print)
+          if [ -n "$found" ]; then
+            echo "musical assets present in the checkout:" >&2
+            echo "$found" >&2
+            exit 1
+          fi
+          echo "checkout contains no musical assets"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python }}
+
+      - name: Install MinGW-w64 GCC, make and static zlib
+        id: msys2
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: make mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-zlib
+
+      # The toolchain is on PATH for this step only, so the later steps also
+      # show that vgm2wav.exe does not need the toolchain's DLLs.
+      - name: Build vgm2wav.exe from the pinned VGMPlay revision
+        shell: pwsh
+        run: |
+          $msys = '${{ steps.msys2.outputs.msys2-location }}'
+          $env:PATH = "$msys\ucrt64\bin;$msys\usr\bin;$env:PATH"
+          gcc --version
+          python scripts/build_vgm2wav.py --out-dir build/renderer
+
+      - name: Install the package and its optional extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install '.[eval,dev]'
+
+      - name: Report the resolved environment
+        run: |
+          python -c "import sys; print(sys.version)"
+          python -m pip list
+          python -c "import nesmdb.renderer as r; print(r.describe_discovery())"
+        env:
+          NESMDB_VGM2WAV: ${{ github.workspace }}\build\renderer\vgm2wav.exe
+
+      - name: Run the regression suite
+        run: pytest -v --junitxml=report.xml
+        env:
+          NESMDB_VGM2WAV: ${{ github.workspace }}\build\renderer\vgm2wav.exe
+
+      - name: Confirm the native rendering tests ran
+        shell: bash
+        run: |
+          result=$(python scripts/check_native_tests.py report.xml --no-skips)
+          echo "::notice title=tests::$result"
+
+      - name: Measure the renderer
+        # Published as annotations so platforms can be compared at a glance.
+        shell: bash
+        run: |
+          python scripts/qualify_renderer.py --out renderer.json
+          python - <<'PY'
+          import hashlib, json
+          r = json.load(open('renderer.json'))
+          audio = hashlib.sha256(json.dumps(
+              r['pcm_sha256'], sort_keys=True).encode()).hexdigest()
+          for title, value in [
+              ('audio digest', audio),
+              ('renderer sha256', r['renderer_sha256']),
+              ('accuracy', {k: r[k] for k in (
+                  'max_abs_pitch_error_cents', 'output_latency_samples',
+                  'timing_error_samples', 'length_minus_declared',
+                  'silence_peak', 'all_muted_peak',
+                  'distinct_outputs_in_10_renders')}),
+              ('round trip', r['round_trip_distance'])]:
+            print('::notice title={}::{}'.format(title, json.dumps(value)))
+          PY
+        env:
+          NESMDB_VGM2WAV: ${{ github.workspace }}\build\renderer\vgm2wav.exe
+
+      - name: Render through the installed console script, renderer on PATH
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:GITHUB_WORKSPACE\build\renderer;$env:PATH"
+          New-Item -ItemType Directory smoke | Out-Null
+          python -c "import sys; sys.path.insert(0, 'tests'); import synth; [open('smoke/%s.vgm' % n, 'wb').write(synth.build_vgm(synth.score_melody_commands())) for n in 'ab']"
+          nesmdb_convert vgm_to_wav --out_dir smoke\wav smoke\*.vgm
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-ChildItem smoke\wav\*.wav).Count -ne 2) { throw 'expected two WAV files' }
+
+  # --- Windows: packaging, dependency floors, no renderer ------------------
+  windows-packaging:
+    name: windows / sdist / wheel / editable / minimum dependencies
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # Exclude the one musical asset this repository tracks --
+          # static/nlm_generated.mp3, the original author's NLM demonstration
+          # clip -- before its contents are fetched. It stays tracked in git;
+          # it is simply not materialised here, because nothing in CI needs
+          # it.
+          #
+          # Both inputs are required. `filter: blob:none` alone defers blob
+          # transfer but still checks out the whole tree, which lazily fetches
+          # every blob including the mp3; the sparse rules are what keep it
+          # out of the working tree, and the filter is what keeps its bytes
+          # off the wire. Cone mode cannot express "everything except one
+          # file", hence the negation and `sparse-checkout-cone-mode: false`.
+          #
+          # The renderer's own source is fetched separately, with
+          # VGMPlay/XMasFiles/ excluded before transfer.
+          filter: blob:none
+          sparse-checkout: |
+            /*
+            !/static/nlm_generated.mp3
+          sparse-checkout-cone-mode: false
+      - name: Assert the checkout carries no musical assets
+        shell: bash
+        run: |
+          found=$(find . -path ./.git -prune -o -type f \
+            \( -iname '*.vgm' -o -iname '*.vgz' -o -iname '*.mp3' \
+               -o -iname '*.wav' -o -iname '*.mid' -o -iname '*.midi' \
+               -o -iname '*.ogg' -o -iname '*.flac' -o -iname '*.dro' \
+               -o -iname '*.cmf' \) -print)
+          if [ -n "$found" ]; then
+            echo "musical assets present in the checkout:" >&2
+            echo "$found" >&2
+            exit 1
+          fi
+          echo "checkout contains no musical assets"
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+      - run: python -m pip install --upgrade pip build
+      - run: python -m build
+      - name: Install each way and import with warnings as errors
+        # None of these environments has a compiler requirement or a renderer.
+        run: |
+          try() {
+            python -m venv "envs/$1"
+            "envs/$1/Scripts/python" -m pip install -q "${@:2}"
+            (cd envs && "$1/Scripts/python" -W error -c \
+              "import nesmdb, nesmdb.serialize; print(nesmdb.__version__, nesmdb.__file__)")
+            "envs/$1/Scripts/nesmdb_convert" --help > /dev/null
+          }
+          try wheel dist/*.whl
+          try sdist dist/*.tar.gz
+          try editable -e '.[dev]'
+          if find envs -iname 'vgm2wav*' | grep .; then exit 1; fi
+      - name: Run the suite editable, without a renderer
+        run: envs/editable/Scripts/python -m pytest -q
+      - name: Run the suite at the declared lower bounds
+        run: |
+          python -m venv envs/floor
+          envs/floor/Scripts/python -m pip install -q \
+            'numpy==1.26.4' 'scipy==1.11.4' 'pretty_midi==0.2.11' \
+            'tqdm==4.67.1' 'pytest>=8'
+          envs/floor/Scripts/python -m pip install -q --no-deps dist/*.whl
+          envs/floor/Scripts/python -m pytest -q
+
+  # --- macOS: Python package only ------------------------------------------
+  # Informational, not a release gate: macOS hosted runners have repeatedly
+  # failed to be allocated. See docs/QUALIFICATION.md section 8.
   other-platforms:
     name: ${{ matrix.os }} / py${{ matrix.python }} (informational)
     runs-on: ${{ matrix.os }}
@@ -191,7 +421,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-latest, windows-latest]
+        os: [macos-latest]
         python: ['3.12', '3.14']
     steps:
       - uses: actions/checkout@v7
@@ -240,10 +470,6 @@ jobs:
           python -m pip install '.[dev]'
       - run: python -m pip list
       - name: Run the regression suite (renderer tests skip)
-        # Expected to fail on Windows; deliberately not remediated. The
-        # failure is in the test harness, not the library -- see
-        # docs/QUALIFICATION.md section 8 for the candidate causes.
-        continue-on-error: true
         run: pytest -q
       - name: Confirm a missing renderer does not break anything else
         run: python -c "import nesmdb, nesmdb.renderer; print(nesmdb.renderer.describe_discovery())"
@@ -302,7 +528,35 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install '.[dev]'
       - name: Run the native rendering tests
-        run: pytest tests/test_render_native.py -q
+        run: pytest tests/test_render_native.py -q --junitxml=report.xml
+        env:
+          NESMDB_VGM2WAV: ${{ github.workspace }}/build/renderer/vgm2wav
+      - name: Confirm the native rendering tests ran
+        shell: bash
+        run: |
+          result=$(python scripts/check_native_tests.py report.xml)
+          echo "::notice title=tests::$result"
+      - name: Measure the renderer
+        # Published as annotations so platforms can be compared at a glance.
+        shell: bash
+        run: |
+          python scripts/qualify_renderer.py --out renderer.json
+          python - <<'PY'
+          import hashlib, json
+          r = json.load(open('renderer.json'))
+          audio = hashlib.sha256(json.dumps(
+              r['pcm_sha256'], sort_keys=True).encode()).hexdigest()
+          for title, value in [
+              ('audio digest', audio),
+              ('renderer sha256', r['renderer_sha256']),
+              ('accuracy', {k: r[k] for k in (
+                  'max_abs_pitch_error_cents', 'output_latency_samples',
+                  'timing_error_samples', 'length_minus_declared',
+                  'silence_peak', 'all_muted_peak',
+                  'distinct_outputs_in_10_renders')}),
+              ('round trip', r['round_trip_distance'])]:
+            print('::notice title={}::{}'.format(title, json.dumps(value)))
+          PY
         env:
           NESMDB_VGM2WAV: ${{ github.workspace }}/build/renderer/vgm2wav
 
